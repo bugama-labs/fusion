@@ -112,6 +112,8 @@ interface Props {
   onLines?: (from: number, to: number) => void;
   /** Where this editor keeps its font size (⌘+ / ⌘-): the pane's project. */
   fontId: string;
+  /** A search result to show: its line, scrolled to the middle, the match selected. */
+  jump?: { path: string; line: number; from: number; to: number; n: number } | null;
 }
 
 /** Autosave: this long after the last change (VS Code's "afterDelay"). */
@@ -120,7 +122,7 @@ const AUTOSAVE_MS = 1000;
 /** One file at a time. It saves itself AUTOSAVE_MS after a change and when it loses focus;
  *  ⌘S saves at once. When the file changes on disk (claude, git), the editor shows the new
  *  text, and the diff shows what moved. */
-export function Editor({ path, diff, head, onDirty, onLines, fontId }: Props) {
+export function Editor({ path, diff, head, onDirty, onLines, fontId, jump }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const open = useRef<string | null>(null);
@@ -288,6 +290,19 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId }: Props) {
       ),
     });
   }, [diff, base, path, loads]);
+
+  // A search result: once its file is the one open (it may still be loading), go to it.
+  useEffect(() => {
+    const v = view.current;
+    if (!v || !jump || jump.path !== open.current) return;
+    const doc = v.state.doc;
+    if (jump.line > doc.lines) return;
+    const line = doc.line(jump.line);
+    const from = Math.min(line.from + jump.from, line.to);
+    const to = Math.min(line.from + jump.to, line.to);
+    v.dispatch({ selection: { anchor: from, head: to }, effects: EditorView.scrollIntoView(from, { y: "center" }) });
+    v.focus();
+  }, [jump, loads]);
 
   // ⌘+ / ⌘- / ⌘0 here: this editor's font only.
   useEffect(() => {

@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef } from "react";
 /** A double-click anywhere in a block zooms it, but not on its buttons or inputs. */
 export function blockDoubleClick(onZoom: () => void) {
   return (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("button, input, a, label, select")) return;
+    // Not on a control, and not on a terminal's name (a double-click there renames it).
+    if ((e.target as HTMLElement).closest("button, input, a, label, select, [data-rename]")) return;
     onZoom();
   };
 }

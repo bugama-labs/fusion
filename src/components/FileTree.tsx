@@ -4,6 +4,7 @@ import type { DirEntry } from "../types";
 import { CODE_COLOR, type Changes } from "../lib/changes";
 import { dirOf, onFsChange } from "../lib/fsEvents";
 import { Icon } from "./Icons";
+import { SearchPanel, type Jump } from "./SearchPanel";
 
 /** How long a file that just changed on disk stays highlighted. */
 const RECENT_MS = 4000;
@@ -13,12 +14,18 @@ interface Props {
   current: string | null;
   changes: Changes;
   onOpen: (path: string) => void;
+  /** Changes on ⌘⇧F: the Search mode opens and its box gets the focus. */
+  searchKey: number;
+  onFound: (j: Jump) => void;
 }
 
 /** A project's files, or only its changed ones. Folders load when they open, and load again
  *  when something in them changes on disk. Git state colours each name, as in VS Code. */
-export function FileTree({ root, current, changes, onOpen }: Props) {
-  const [mode, setMode] = useState<"all" | "changed">("all");
+export function FileTree({ root, current, changes, onOpen, searchKey, onFound }: Props) {
+  const [mode, setMode] = useState<"all" | "changed" | "search">("all");
+  useEffect(() => {
+    if (searchKey > 0) setMode("search");
+  }, [searchKey]);
   const [open, setOpen] = useState<Set<string>>(() => new Set([root]));
   const [entries, setEntries] = useState<Record<string, DirEntry[]>>({});
   const [recent, setRecent] = useState<Set<string>>(() => new Set());
@@ -121,7 +128,7 @@ export function FileTree({ root, current, changes, onOpen }: Props) {
   return (
     <div className="flex min-h-full flex-col">
       <div className="sticky top-0 z-10 flex gap-1 border-b border-[#2b2b2b] bg-panel px-2 py-1.5">
-        {(["all", "changed"] as const).map((m) => (
+        {(["all", "changed", "search"] as const).map((m) => (
           <button
             key={m}
             onClick={() => setMode(m)}
@@ -130,16 +137,20 @@ export function FileTree({ root, current, changes, onOpen }: Props) {
               mode === m ? "bg-white/[0.12] text-fg" : "text-muted hover:text-fg",
             ].join(" ")}
           >
-            {m === "all" ? "Files" : "Changed"}
+            {m === "all" ? "Files" : m === "changed" ? "Changed" : "Search"}
             {m === "changed" && changed.length > 0 && <span className="ml-1.5 font-mono text-[10.5px] text-[#e2c08d]">{changed.length}</span>}
           </button>
         ))}
       </div>
-      <div className="py-1">
-        {mode === "all" ? rows(root, 0) : changedRows.length > 0 ? changedRows : (
-          <div className="px-3 py-6 text-center text-[12px] text-muted">No changes against HEAD</div>
-        )}
-      </div>
+      {mode === "search" ? (
+        <SearchPanel root={root} focusKey={searchKey} onPick={onFound} />
+      ) : (
+        <div className="py-1">
+          {mode === "all" ? rows(root, 0) : changedRows.length > 0 ? changedRows : (
+            <div className="px-3 py-6 text-center text-[12px] text-muted">No changes against HEAD</div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

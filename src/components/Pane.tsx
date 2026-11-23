@@ -8,6 +8,7 @@ import { Editor } from "./Editor";
 import { Icon } from "./Icons";
 import { ZoomBadge } from "./ZoomBadge";
 import { BranchChip } from "./BranchMenu";
+import type { Jump } from "./SearchPanel";
 import { blockDoubleClick, useZoomMotion } from "../lib/zoomPane";
 
 /** Git state as scooper's status dot: amber = uncommitted changes, grey = unpushed commits, green = clean. */
@@ -61,6 +62,13 @@ export function Pane({
   onZoom: () => void;
 }) {
   const [file, setFile] = useState<string | null>(null);
+  // ⌘⇧F in this pane opens the search; a result opens its file at the line.
+  const [searchKey, setSearchKey] = useState(0);
+  const [jump, setJump] = useState<(Jump & { n: number }) | null>(null);
+  const openHit = (j: Jump) => {
+    setFile(j.path);
+    setJump((old) => ({ ...j, n: (old?.n ?? 0) + 1 }));
+  };
   const [dirty, setDirty] = useState(false);
   const [tree, setTree] = useState(true);
   const lines = useRef<[number, number] | null>(null);
@@ -94,6 +102,14 @@ export function Pane({
     <section
       ref={block}
       onDoubleClick={blockDoubleClick(onZoom)}
+      onKeyDownCapture={(e) => {
+        if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.code === "KeyF") {
+          e.preventDefault();
+          e.stopPropagation();
+          setTree(true);
+          setSearchKey((k) => k + 1);
+        }
+      }}
       className={["flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-md tab-edge bg-panel", hidden ? "hidden" : ""].join(" ")}
     >
       <header className="flex h-10 shrink-0 items-center gap-2.5 border-b border-[#2b2b2b] px-3">
@@ -129,11 +145,11 @@ export function Pane({
       <div className="flex min-h-0 flex-1">
         {tree && (
           <div className="w-56 shrink-0 overflow-auto border-r border-[#2b2b2b]">
-            <FileTree root={project.path} current={file} changes={changes} onOpen={setFile} />
+            <FileTree root={project.path} current={file} changes={changes} onOpen={setFile} searchKey={searchKey} onFound={openHit} />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <Editor path={file} diff head={git?.head ?? ""} onDirty={setDirty} onLines={(a, b) => (lines.current = [a, b])} fontId={project.path} />
+          <Editor path={file} jump={jump} diff head={git?.head ?? ""} onDirty={setDirty} onLines={(a, b) => (lines.current = [a, b])} fontId={project.path} />
         </div>
       </div>
     </section>

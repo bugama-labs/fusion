@@ -50,3 +50,8 @@ pub fn watch(app: &AppHandle, root: &str) -> Result<(), String> {
     map.insert(root.to_string(), debouncer);
     Ok(())
 }
+
+/// Stops watching a project: its debouncer goes, and with it the FSEvents watch.
+pub fn unwatch(app: &AppHandle, root: &str) {
+    app.state::<Watches>().0.lock().unwrap().remove(root);
+}

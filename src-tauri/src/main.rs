@@ -3,11 +3,14 @@
 
 mod fsx;
 mod git;
+mod github;
 mod projects;
 mod session;
 mod pty;
+mod search;
 mod shot;
 mod tab;
+mod usage;
 mod watch;
 
 /// An app opened from the Dock or the Finder gets launchd's PATH (/usr/bin:/bin:…), not the
@@ -45,16 +48,33 @@ fn login_path() {
     }
 }
 
+/// A Fusion started from inside a Claude Code session (its terminal ran `open Fusion.app`)
+/// inherits that session's variables: a claude in Fusion's terminals would then run as its
+/// child (no transcript of its own, so no token count), and the session's messaging token
+/// would be visible there. They go, once, before anything starts; the user's own
+/// CLAUDE_CONFIG_DIR stays.
+fn drop_parent_claude_env() {
+    for (key, _) in std::env::vars_os() {
+        let Some(k) = key.to_str() else { continue };
+        if k == "CLAUDECODE" || k.starts_with("CLAUDE_CODE_") || k == "CLAUDE_PID" || k == "CLAUDE_EFFORT" {
+            std::env::remove_var(&key);
+        }
+    }
+}
+
 fn main() {
     login_path();
+    drop_parent_claude_env();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(projects::Projects::default())
         .manage(pty::Ptys::default())
         .manage(watch::Watches::default())
+        .manage(usage::UsageCache::default())
         .invoke_handler(tauri::generate_handler![
             projects::projects_load,
             projects::project_add,
+            projects::project_remove,
             projects::project_clone,
             projects::layout_load,
             projects::layout_save,
@@ -67,8 +87,11 @@ fn main() {
             git::git_branches,
             git::git_switch,
             git::git_publish,
+            git::git_pull,
             git::github_url,
             git::open_url,
+            github::github_repos,
+            github::github_import,
             tab::tab_sync,
             tab::tab_close,
             pty::pty_spawn,
@@ -77,6 +100,8 @@ fn main() {
             pty::pty_kill,
             pty::pty_states,
             shot::screenshot,
+            search::search,
+            usage::claude_usage,
         ])
         .run(tauri::generate_context!())
         .expect("Fusion failed to start");

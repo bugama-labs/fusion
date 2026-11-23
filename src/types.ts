@@ -30,6 +30,8 @@ export interface Layout {
   split: number;
   /** Session restore: each shell's folder and foreground command, by PTY id. */
   shells?: Record<string, { cwd?: string | null; command?: string | null }>;
+  /** The names the user gave terminals, by PTY id. */
+  names?: Record<string, string>;
 }
 
 export interface DirEntry {
@@ -63,6 +65,25 @@ export interface Branches {
   local: Branch[];
   /** Remote branches with no local branch of the same name. */
   remote: Branch[];
+}
+
+/** One matching line of a project search (src-tauri/src/search.rs). */
+export interface Hit {
+  path: string;
+  /** 1-based. */
+  line: number;
+  /** The line, or the part of a long line around the match. */
+  text: string;
+  /** Where `text` starts in the line, and the matches in `text`: UTF-16 offsets. */
+  offset: number;
+  ranges: [number, number][];
+}
+
+export interface Found {
+  hits: Hit[];
+  files: number;
+  /** The cap was reached: there are more matches. */
+  truncated: boolean;
 }
 
 export type PtyEvent = { kind: "data"; data: string } | { kind: "exit" };

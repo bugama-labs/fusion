@@ -2,7 +2,11 @@
 
 A lightweight macOS IDE where a **tab is a mix of repos**. Drag two or three checkouts into a tab: each gets a code pane, and one terminal sits under them. Run `claude` in that terminal and it can reach exactly those repos — remove a project from the tab and the session loses access to it.
 
-Built with Tauri 2 (Rust + the system WebKit), React, CodeMirror 6 and xterm.js. The app is about 6 MB.
+[![Claude in a Fusion tab: it edits a project of the tab, and the diff shows in the editor as it happens](docs/media/fusion-claude.gif)](public/demo/fusion-how-it-works.mp4)
+
+▶ **[Watch the 2-minute video](public/demo/fusion-how-it-works.mp4)** — also in the app, under **How it works** at the top right. (Recorded on made-up projects, with `docs/demo/record_fusion_demo.py`.)
+
+Built with Tauri 2 (Rust + the system WebKit), React, CodeMirror 6 and xterm.js. The app is about 12 MB, most of it the video.
 
 ## Install
 
@@ -11,8 +15,8 @@ Fusion runs on Apple Silicon Macs with macOS 13 or later.
 ### From the release (no build tools)
 
 ```sh
-gh release download v0.1.1 -R prompt-security/fusion -p '*.dmg'
-open Fusion_0.1.1_aarch64.dmg
+gh release download v0.2.0 -R prompt-security/fusion -p '*.dmg'
+open Fusion_0.2.0_aarch64.dmg
 ```
 
 Drag **Fusion** to **Applications**, then open it from Launchpad or Spotlight.
@@ -57,7 +61,7 @@ Dev and release builds share the same data folder, so quit one before starting t
 
 ## Using it
 
-**Projects** — the sidebar lists your checkouts. Add one with **Clone Repository** (⌘⇧C) or **Add Folder** (⌘O).
+**Projects** — the sidebar lists your checkouts. Add one with **Clone Repository** (⌘⇧C) or **Add Folder** (⌘O), or **Import from GitHub** (the GitHub icon): give it an org, tick the repos, and Fusion checks them out into a folder and adds them — a repo already checked out there is only added. Hover a project for its path, or for **×** to remove it from Fusion (its folder stays).
 
 **Tabs** — drag projects onto a tab, onto the open tab's panes, or onto **+** for a new mix. Drag a tab to reorder it; double-click to rename it.
 
@@ -65,9 +69,9 @@ Dev and release builds share the same data folder, so quit one before starting t
 
 **Zoom a block** — double-click any pane, terminal or split to fill the tab with it; double-click again to bring the layout back.
 
-**Code panes** — file tree with git colours, editor with an inline diff against HEAD (green/red, ⌥F5 for the next change, *revert* per chunk). Files reload when they change on disk, so you watch Claude's edits as they happen. The eye button opens each file Claude changes. The GitHub button opens the file at the cursor's line (⌥-click copies the link).
+**Code panes** — file tree with git colours, editor with an inline diff against HEAD (green/red, ⌥F5 for the next change, *revert* per chunk). Files reload when they change on disk, so you watch Claude's edits as they happen, and save themselves a second after you type. **Search** (⌘⇧F) finds text in the whole project, with match case, whole word and regular expressions; `.gitignore` is honoured. The branch chip switches branches, checks out remote ones, and creates a branch (and pushes it). The GitHub button opens the file at the cursor's line (⌥-click copies the link). Drag the line between panes to resize them.
 
-**Terminal header** — **pull** runs `git pull` in the tab's projects (it lights up blue with a ↓ count when the remote has new commits; Fusion fetches quietly every 3 minutes). **snap** (⌘⇧2) captures a screen area to the clipboard and pastes its path into the terminal. **claude** starts the tab's session.
+**Terminal header** — **pull** runs `git pull` in the tab's projects (it lights up blue with a ↓ count when the remote has new commits; Fusion fetches quietly every 3 minutes). When claude or another program is in the terminal, the pull runs in the background instead (fast-forward only) and lists the result per project. **snap** (⌘⇧2) captures a screen area to the clipboard and pastes its path into the terminal. **claude** starts the tab's session. While claude runs, the header counts its tokens and what they would cost at Claude API list prices.
 
 **Restore** — on restart, every terminal comes back in its folder and runs what it was running (`watch …`, `claude`, a pipeline). A `sudo` command is typed but not run.
 
@@ -76,6 +80,7 @@ Dev and release builds share the same data folder, so quit one before starting t
 | ⌘T / ⌘⇧T | New project tab / terminal tab |
 | ⌘1 … ⌘9 | Go to tab |
 | ⌘⇧C / ⌘O | Clone a repo / add a folder |
+| ⌘⇧F | Search the project of the focused pane |
 | ⌘+ / ⌘- / ⌘0 | Font size of the focused terminal or editor |
 | ⌘S | Save |
 | ⌘⇧2 | Screenshot an area into the terminal |
@@ -94,4 +99,6 @@ Each project tab has a folder in `~/Library/Application Support/dev.fusion.ide/t
 - macOS only.
 - Screenshots need Screen Recording permission for Fusion (System Settings → Privacy & Security).
 - The background fetch never asks for a password; a repo that needs one keeps its last known ↓ count.
-- No LSP, search across files, or push yet.
+- No LSP or push of local commits yet (a new branch can be pushed from the branch menu).
+- The token cost is an estimate at list prices (`src-tauri/src/usage.rs`), not a bill.
+- Import from GitHub needs the GitHub CLI (`gh`), signed in; github.com only.

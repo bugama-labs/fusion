@@ -37,7 +37,7 @@ export function Modal({ open, onClose, title, children, footer, wide, xwide, blo
         aria-modal="true"
         className={[
           "m-auto w-full rounded-xl bg-panel shadow-float ring-[0.8px] ring-inset ring-white/[0.26]",
-          xwide ? "mx-4 max-w-5xl" : wide ? "max-w-2xl" : "max-w-lg",
+          xwide ? "max-w-5xl" : wide ? "max-w-2xl" : "max-w-lg",
         ].join(" ")}
         onClick={(e) => e.stopPropagation()}
       >

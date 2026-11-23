@@ -4,6 +4,8 @@ import type { Project } from "../types";
 import { useIncoming, type Incoming } from "../lib/incoming";
 import { Icon } from "./Icons";
 import { ZoomBadge } from "./ZoomBadge";
+import { TokenBadge } from "./TokenBadge";
+import { useClaudeUsage } from "../lib/usage";
 import { blockDoubleClick, useZoomMotion } from "../lib/zoomPane";
 import { TermView, type TermHandle } from "./TermView";
 
@@ -27,6 +29,7 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom }: Props) {
   const term = useRef<TermHandle | null>(null);
   const block = useZoomMotion<HTMLElement>(zoomed, hidden);
+  const { usage, running: claudeRuns } = useClaudeUsage(tabId, false, active && dir !== null);
   const [note, setNote] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
   const incoming = useIncoming(projects.map((p) => p.path), active);
@@ -49,12 +52,28 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom 
 
   // git pull in each project, in the terminal: git's own output, with the shell's ssh agent
   // and git config. A heading names each project.
-  const pull = (list: Project[]) => {
+  // When the shell is in front, the pull runs in the terminal (git's own output). When it is
+  // busy (claude, vim, watch), it runs out of sight instead: `git pull --ff-only`, one result
+  // line per project in a panel under the button.
+  const [pulled, setPulled] = useState<{ name: string; ok?: boolean; summary?: string }[] | null>(null);
+  const pullTimer = useRef(0);
+  const pull = async (list: Project[]) => {
     setMenu(false);
     if (list.length === 0) return;
-    if (list.length === 1) return run(`git -C ${sq(list[0].path)} pull`);
-    const dirs = list.map((p) => sq(p.path)).join(" ");
-    run(`for d in ${dirs}; do printf '\\n\\033[1m%s\\033[0m\\n' "\${d##*/}"; git -C "$d" pull; done`);
+    const states = await api.ptyStates().catch(() => null);
+    if (!states?.[tabId]?.command) {
+      if (list.length === 1) return run(`git -C ${sq(list[0].path)} pull`);
+      const dirs = list.map((p) => sq(p.path)).join(" ");
+      return run(`for d in ${dirs}; do printf '\\n\\033[1m%s\\033[0m\\n' "\${d##*/}"; git -C "$d" pull; done`);
+    }
+    clearTimeout(pullTimer.current);
+    setPulled(list.map((p) => ({ name: p.name })));
+    const results = await Promise.all(
+      list.map((p) => api.gitPull(p.path).catch((e) => ({ ok: false, summary: String(e) }))),
+    );
+    setPulled(list.map((p, i) => ({ name: p.name, ...results[i] })));
+    // All went well: the panel goes by itself. A failure stays until it is closed.
+    if (results.every((r) => r.ok)) pullTimer.current = window.setTimeout(() => setPulled(null), 6000);
   };
 
   // Select an area of the screen: the image goes to the clipboard, and its path is pasted
@@ -95,10 +114,13 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom 
     <section ref={block} onDoubleClick={blockDoubleClick(onZoom)} className="flex h-full min-h-0 flex-col overflow-hidden rounded-md tab-edge rounded-b-[calc(var(--window-radius)-var(--frame-gap))] bg-panel">
       <header className="flex h-9 shrink-0 items-center gap-2.5 border-b border-[#2b2b2b] px-3">
         <Icon name="terminal" className="h-3.5 w-3.5 text-muted" />
-        <span className="text-[13px] text-[#e7e7e7]">Terminal</span>
+        <TokenBadge usage={usage} running={claudeRuns} />
         {zoomed && <ZoomBadge />}
         {note && <span className="truncate text-[12px] text-[#e2c08d]">{note}</span>}
-        <PullButton projects={projects} incoming={incoming} open={menu} onMenu={setMenu} onPull={pull} />
+        <span className="relative ml-auto flex items-center">
+          <PullButton projects={projects} incoming={incoming} open={menu} onMenu={setMenu} onPull={pull} />
+          {pulled && <PullResults rows={pulled} onClose={() => setPulled(null)} />}
+        </span>
         <button
           onClick={snap}
           disabled={snapping}
@@ -152,7 +174,7 @@ function PullButton({
         : "Up to date. git pull";
 
   return (
-    <span className="relative ml-auto flex items-center">
+    <span className="relative flex items-center">
       <span
         className={[
           "flex h-[26px] items-center overflow-hidden rounded-full transition-all duration-300",
@@ -220,5 +242,35 @@ function MenuRow({ label, count, onClick }: { label: string; count: number; onCl
         <span className="ml-auto text-[11px] text-faint">up to date</span>
       )}
     </button>
+  );
+}
+
+/** The background pull's results: one line per project, a spinner while it runs. */
+function PullResults({ rows, onClose }: { rows: { name: string; ok?: boolean; summary?: string }[]; onClose: () => void }) {
+  const done = rows.every((r) => r.ok !== undefined);
+  return (
+    <div className="absolute right-0 top-full z-50 mt-1.5 w-[360px] rounded-lg bg-card p-2 shadow-float ring-1 ring-inset ring-white/[0.2]">
+      <div className="mb-1 flex items-center px-1 text-[11px] font-bold uppercase tracking-[0.04em] text-muted">
+        {done ? "Pulled in the background" : "Pulling in the background…"}
+        <button onClick={onClose} title="Close" className="ml-auto rounded p-0.5 text-faint hover:bg-hover hover:text-fg">
+          <Icon name="close" className="h-3 w-3" />
+        </button>
+      </div>
+      {rows.map((r) => (
+        <div key={r.name} className="flex items-start gap-2 rounded-md px-1 py-1 text-[12.5px]">
+          {r.ok === undefined ? (
+            <Icon name="pull" className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-pulse text-[#4daafc]" />
+          ) : r.ok ? (
+            <Icon name="check" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-status-done" />
+          ) : (
+            <Icon name="close" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#f48771]" />
+          )}
+          <span className="w-28 shrink-0 truncate text-text">{r.name}</span>
+          <span className={["min-w-0 break-words font-mono text-[11.5px]", r.ok === false ? "text-[#f48771]" : "text-muted"].join(" ")}>
+            {r.summary ?? "…"}
+          </span>
+        </div>
+      ))}
+    </div>
   );
 }

@@ -5,6 +5,9 @@ import { layout, leaf, leaves, remove, resize, splitAt, type Box, type Edges, ty
 import { Icon } from "./Icons";
 import { TermView, type TermHandle } from "./TermView";
 import { ZoomBadge } from "./ZoomBadge";
+import { SessionName } from "./SessionName";
+import { TokenBadge } from "./TokenBadge";
+import { useClaudeUsage } from "../lib/usage";
 import { Grip } from "./Grip";
 import { blockDoubleClick, useZoomMotion } from "../lib/zoomPane";
 
@@ -191,6 +194,7 @@ function TermPane({
   onZoom: () => void;
 }) {
   const block = useZoomMotion<HTMLElement>(zoomed, hidden);
+  const { usage, running: claudeRuns } = useClaudeUsage(id, true, !hidden);
   const fit = "calc(var(--window-radius) - var(--frame-gap))";
   return (
     <section
@@ -207,7 +211,8 @@ function TermPane({
         <button onClick={onClose} title="Close this pane" className="rounded p-0.5 text-muted hover:bg-hover hover:text-fg">
           <Icon name="close" className="h-3 w-3" />
         </button>
-        <span className={["min-w-0 truncate text-[12px]", focused ? "text-[#e7e7e7]" : "text-muted"].join(" ")}>{title || "shell"}</span>
+        <SessionName id={id} fallback={title || "shell"} className={["text-[12px]", focused ? "text-[#e7e7e7]" : "text-muted"].join(" ")} />
+        <TokenBadge usage={usage} running={claudeRuns} />
         {zoomed && <ZoomBadge />}
         <span className="ml-auto flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
           <button onClick={() => onSplit("row")} title="Split right  ⌘D" className="rounded p-1 text-muted hover:bg-hover hover:text-fg">

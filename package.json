@@ -1,12 +1,13 @@
 {
   "name": "fusion",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "dev:mock": "VITE_FUSION_MOCK=1 vite --port 1421 --strictPort"
   },
   "dependencies": {
     "@codemirror/language": "6.13.1",

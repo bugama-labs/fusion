@@ -157,6 +157,46 @@ pub async fn git_switch(projects: State<'_, Projects>, path: String, branch: Str
     }
 }
 
+#[derive(Serialize)]
+pub struct Pulled {
+    ok: bool,
+    /// One line for the result: "Already up to date.", "2 files changed, …", or git's error.
+    summary: String,
+}
+
+/// `git pull --ff-only`, out of sight (the terminal is busy): it only moves the branch
+/// forward, never merges or rebases, so it can leave no conflict behind. Like the background
+/// fetch, it never waits for a password.
+#[tauri::command]
+pub async fn git_pull(projects: State<'_, Projects>, path: String) -> Result<Pulled, String> {
+    let p = projects.guard(&path)?;
+    tauri::async_runtime::spawn_blocking(move || -> Result<Pulled, String> {
+        let mut cmd = Command::new("git");
+        cmd.arg("-C").arg(&p).args(["pull", "--ff-only"]);
+        cmd.env("GIT_TERMINAL_PROMPT", "0");
+        if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+            cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o ConnectTimeout=15");
+        }
+        let out = cmd.stdin(std::process::Stdio::null()).output().map_err(err)?;
+        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let summary = if out.status.success() {
+            lines
+                .iter()
+                .find(|l| l.contains("file changed") || l.contains("files changed") || l.starts_with("Already up to date"))
+                .map(|l| l.to_string())
+                .unwrap_or_else(|| "pulled".into())
+        } else if text.contains("Not possible to fast-forward") || text.contains("diverged") {
+            "can't fast-forward: pull in the terminal to merge".into()
+        } else {
+            lines.iter().rev().find(|l| l.starts_with("fatal:") || l.starts_with("error:")).or(lines.last()).map(|l| l.to_string()).unwrap_or_else(|| "pull failed".into())
+        };
+        Ok(Pulled { ok: out.status.success(), summary })
+    })
+    .await
+    .map_err(err)?
+}
+
 /// Pushes the current branch to its remote and tracks it there (`git push -u <remote> <branch>`):
 /// a new branch, published. Like the background fetch, it never waits for a password.
 #[tauri::command]

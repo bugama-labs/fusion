@@ -21,6 +21,11 @@ pub struct Project {
 pub struct Projects(Mutex<Vec<Project>>);
 
 impl Projects {
+    /// The projects' paths, as stored (canonical).
+    pub fn paths(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().map(|p| p.path.clone()).collect()
+    }
+
     /// The canonical `path`, if it is inside one of the projects. The frontend reads and
     /// writes files only there.
     pub fn guard(&self, path: &str) -> Result<PathBuf, String> {
@@ -47,7 +52,7 @@ pub fn home() -> PathBuf {
 }
 
 /// `~/x` to an absolute path.
-fn expand(p: &str) -> PathBuf {
+pub fn expand(p: &str) -> PathBuf {
     match p.strip_prefix("~") {
         Some(rest) => home().join(rest.trim_start_matches('/')),
         None => PathBuf::from(p),
@@ -87,7 +92,7 @@ pub fn projects_load(app: AppHandle, projects: State<Projects>) -> Result<Vec<Pr
     Ok(list)
 }
 
-fn add(app: &AppHandle, projects: &Projects, path: &Path) -> Result<Project, String> {
+pub fn add(app: &AppHandle, projects: &Projects, path: &Path) -> Result<Project, String> {
     let path = fs::canonicalize(path).map_err(err)?;
     let mut list = projects.0.lock().unwrap();
     let key = path.to_string_lossy().into_owned();
@@ -101,6 +106,17 @@ fn add(app: &AppHandle, projects: &Projects, path: &Path) -> Result<Project, Str
     drop(list);
     crate::watch::watch(app, &p.path)?;
     Ok(p)
+}
+
+/// Removes a project from Fusion's list. The folder and its files stay where they are.
+#[tauri::command]
+pub fn project_remove(app: AppHandle, projects: State<Projects>, path: String) -> Result<(), String> {
+    let mut list = projects.0.lock().unwrap();
+    list.retain(|p| p.path != path);
+    save_own(&app, &list)?;
+    drop(list);
+    crate::watch::unwatch(&app, &path);
+    Ok(())
 }
 
 #[tauri::command]

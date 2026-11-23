@@ -1,7 +1,7 @@
 // One set of thin line icons (16 px, 1.5 stroke), drawn the way scooper's PlatformNav draws them.
 
 type IconName =
-  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "file" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize";
+  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "file" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize" | "pencil";
 
 const ICONS: Record<IconName, React.ReactNode> = {
   chevron: <path d="m6 4 4 4-4 4" />,
@@ -22,6 +22,7 @@ const ICONS: Record<IconName, React.ReactNode> = {
   pull: <><path d="M8 2.5v8M4.75 7.5 8 10.75l3.25-3.25" /><path d="M3 13.25h10" /></>,
   check: <path d="m3.5 8.5 3 3 6-7" />,
   maximize: <path d="M9.5 2.75h3.75V6.5M6.5 13.25H2.75V9.5M13.25 2.75 9 7M2.75 13.25 7 9" />,
+  pencil: <path d="M10.75 2.75 13.25 5.25 5.75 12.75 2.75 13.25 3.25 10.25z M9.25 4.25l2.5 2.5" />,
   spark: <path d="M8 2.25c.45 2.9 1.85 4.3 4.75 4.75-2.9.45-4.3 1.85-4.75 4.75C7.55 8.85 6.15 7.45 3.25 7 6.15 6.55 7.55 5.15 8 2.25Z" />,
 };
 

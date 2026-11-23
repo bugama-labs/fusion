@@ -9,7 +9,9 @@ import { ProjectCard, Sidebar } from "./components/Sidebar";
 import { TabBar } from "./components/TabBar";
 import { Workspace } from "./components/Workspace";
 import { CloneDialog } from "./components/CloneDialog";
+import { ImportDialog } from "./components/ImportDialog";
 import { TermTab } from "./components/TermTab";
+import { SessionNames } from "./components/SessionName";
 import { leaf, leaves } from "./lib/splits";
 import { setSaved } from "./lib/restore";
 import { projectTermId } from "./lib/projectTerm";
@@ -25,6 +27,7 @@ export function App() {
   const [dragging, setDragging] = useState<Project | null>(null);
   const [draggingTab, setDraggingTab] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [sidebar, setSidebar] = useState(() => {
     try {
       return localStorage.getItem(SIDEBAR_KEY) !== "0";
@@ -84,7 +87,9 @@ export function App() {
           const s = live[id] ?? l.shells?.[id];
           if (s) shells[id] = s;
         }
-        return JSON.stringify(shells) === JSON.stringify(l.shells ?? {}) ? l : { ...l, shells };
+        const names = Object.fromEntries(Object.entries(l.names ?? {}).filter(([id]) => ids.has(id)));
+        const same = JSON.stringify(shells) === JSON.stringify(l.shells ?? {}) && JSON.stringify(names) === JSON.stringify(l.names ?? {});
+        return same ? l : { ...l, shells, names };
       });
     }, 3000);
     return () => clearInterval(timer);
@@ -146,6 +151,13 @@ export function App() {
   const addProject = (p: Project, toTab: boolean) => {
     setProjects((list) => (list.some((q) => q.path === p.path) ? list : [...list, p].sort((a, b) => a.name.localeCompare(b.name))));
     if (toTab && layout?.active) addToTab(layout.active, p.path);
+  };
+  // Out of Fusion, out of every tab that has it (its pane and its project terminal go); the
+  // folder stays on disk.
+  const removeProject = (p: Project) => {
+    api.projectRemove(p.path).catch(console.error);
+    setProjects((list) => list.filter((q) => q.path !== p.path));
+    for (const t of layout?.tabs ?? []) if (t.projects.includes(p.path)) removeFromTab(t.id, p.path);
   };
   const addFolder = async () => {
     const dir = await open({ directory: true });
@@ -216,15 +228,32 @@ export function App() {
     else if (over.startsWith("ws:")) addToTab(over.slice(3), path);
   };
 
+  const renameSession = (id: string, name: string) =>
+    update((l) => {
+      const names = { ...(l.names ?? {}) };
+      if (name) names[id] = name;
+      else delete names[id];
+      return { ...l, names };
+    });
+
   if (!layout) return <div className="h-full" data-tauri-drag-region />;
 
   const fallback = (path: string): Project => ({ name: baseName(path), path });
 
   return (
+    <SessionNames.Provider value={{ names: layout.names ?? {}, rename: renameSession }}>
     <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setDragging(null)}>
       <div className="flex h-full">
         {sidebar && (
-          <Sidebar projects={projects} home={home} onFold={() => setSidebar(false)} onClone={() => setCloning(true)} onAddFolder={addFolder} />
+          <Sidebar
+            projects={projects}
+            home={home}
+            onFold={() => setSidebar(false)}
+            onClone={() => setCloning(true)}
+            onAddFolder={addFolder}
+            onImport={() => setImporting(true)}
+            onRemove={removeProject}
+          />
         )}
         <div className="flex min-w-0 flex-1 flex-col">
           <TabBar
@@ -271,8 +300,10 @@ export function App() {
         {dragging && <ProjectCard project={dragging} home={home} overlay />}
         {draggingTab && <TabGhost name={tabName(layout.tabs.find((t) => t.id === draggingTab) ?? { id: "", projects: [] }, byPath)} />}
       </DragOverlay>
+      {importing && <ImportDialog open onClose={() => setImporting(false)} onProject={(p) => addProject(p, false)} />}
       <CloneDialog open={cloning} canAddToTab={!!layout.active} onClose={() => setCloning(false)} onDone={addProject} />
     </DndContext>
+    </SessionNames.Provider>
   );
 }
 
