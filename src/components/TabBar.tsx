@@ -4,7 +4,6 @@ import type { Project, Tab } from "../types";
 import { tabName } from "../lib/names";
 import { useFullscreen } from "../lib/fullscreen";
 import { Icon } from "./Icons";
-import { HowItWorks } from "./HowItWorks";
 
 interface Props {
   tabs: Tab[];
@@ -57,9 +56,6 @@ export function TabBar({ tabs, active, byPath, sidebarOpen, onUnfold, onPick, on
           <Icon name="terminal" className="h-3.5 w-3.5" />
         </button>
       </div>
-      <span className="ml-auto pl-3">
-        <HowItWorks />
-      </span>
     </div>
   );
 }

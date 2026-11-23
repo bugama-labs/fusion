@@ -2,11 +2,7 @@
 
 A lightweight macOS IDE where a **tab is a mix of repos**. Drag two or three checkouts into a tab: each gets a code pane, and one terminal sits under them. Run `claude` in that terminal and it can reach exactly those repos — remove a project from the tab and the session loses access to it.
 
-[![Claude in a Fusion tab: it edits a project of the tab, and the diff shows in the editor as it happens](docs/media/fusion-claude.gif)](public/demo/fusion-how-it-works.mp4)
-
-▶ **[Watch the 2-minute video](public/demo/fusion-how-it-works.mp4)** — also in the app, under **How it works** at the top right. (Recorded on made-up projects, with `docs/demo/record_fusion_demo.py`.)
-
-Built with Tauri 2 (Rust + the system WebKit), React, CodeMirror 6 and xterm.js. The app is about 12 MB, most of it the video.
+Built with Tauri 2 (Rust + the system WebKit), React, CodeMirror 6 and xterm.js. The app is about 6 MB.
 
 ## Install
 
@@ -15,8 +11,8 @@ Fusion runs on Apple Silicon Macs with macOS 13 or later.
 ### From the release (no build tools)
 
 ```sh
-gh release download v0.2.1 -R prompt-security/fusion -p '*.dmg'
-open Fusion_0.2.1_aarch64.dmg
+gh release download v0.2.2 -R prompt-security/fusion -p '*.dmg'
+open Fusion_0.2.2_aarch64.dmg
 ```
 
 Drag **Fusion** to **Applications**, then open it from Launchpad or Spotlight.
