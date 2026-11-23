@@ -38,7 +38,7 @@ function VideoWindow({ onClose }: { onClose: () => void }) {
   const [now, setNow] = useState(0);
 
   // The app's own scheme may not answer the range requests a <video> makes: the file is
-  // fetched whole and played from memory instead.
+  // fetched whole and played from memory instead (the CSP allows media-src blob: for it).
   useEffect(() => {
     let off = false;
     let url = "";

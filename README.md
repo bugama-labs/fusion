@@ -15,8 +15,8 @@ Fusion runs on Apple Silicon Macs with macOS 13 or later.
 ### From the release (no build tools)
 
 ```sh
-gh release download v0.2.0 -R prompt-security/fusion -p '*.dmg'
-open Fusion_0.2.0_aarch64.dmg
+gh release download v0.2.1 -R prompt-security/fusion -p '*.dmg'
+open Fusion_0.2.1_aarch64.dmg
 ```
 
 Drag **Fusion** to **Applications**, then open it from Launchpad or Spotlight.
