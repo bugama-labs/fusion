@@ -11,8 +11,8 @@ Fusion runs on Apple Silicon Macs with macOS 13 or later.
 ### From the release (no build tools)
 
 ```sh
-gh release download v0.2.2 -R prompt-security/fusion -p '*.dmg'
-open Fusion_0.2.2_aarch64.dmg
+gh release download v0.2.3 -R prompt-security/fusion -p '*.dmg'
+open Fusion_0.2.3_aarch64.dmg
 ```
 
 Drag **Fusion** to **Applications**, then open it from Launchpad or Spotlight.
@@ -57,15 +57,15 @@ Dev and release builds share the same data folder, so quit one before starting t
 
 ## Using it
 
-**Projects** — the sidebar lists your checkouts. Add one with **Clone Repository** (⌘⇧C) or **Add Folder** (⌘O), or **Import from GitHub** (the GitHub icon): give it an org, tick the repos, and Fusion checks them out into a folder and adds them — a repo already checked out there is only added. Hover a project for its path, or for **×** to remove it from Fusion (its folder stays).
+**Projects** — the sidebar lists your checkouts. Add one with **Clone Repository** (⌘⇧C) or **Add Folder** (⌘O), or **Import from GitHub** (the GitHub icon): give it an org, tick the repos, and Fusion checks them out into a folder and adds them — a repo already checked out there is only added. Click projects to pick them and **Open in new tab**, or use the select mode to **Group** or **Remove** many at once (a removed project's folder stays). Group projects as Chrome groups tabs: name, colour, drag to reorder, sort A–Z.
 
-**Tabs** — drag projects onto a tab, onto the open tab's panes, or onto **+** for a new mix. Drag a tab to reorder it; double-click to rename it.
+**Tabs** — drag projects onto a tab, onto the open tab's panes, or onto **+** for a new mix. Drag a tab to reorder it; double-click to rename it. Many tabs scroll in the strip; **▾** (⌘⇧A) lists them all. **⌘K** (or ⌘⌥P) jumps to any tab by name or project, and Enter on an empty search goes back to the previous tab. Each tab keeps its own terminal height.
 
 **Terminal tabs** — ⌘⇧T opens a tab of plain shells. Split like iTerm: ⌘D right, ⌘⇧D down, ⌘] / ⌘[ to move between panes, ⌘⇧↩ to zoom one.
 
 **Zoom a block** — double-click any pane, terminal or split to fill the tab with it; double-click again to bring the layout back.
 
-**Code panes** — file tree with git colours, editor with an inline diff against HEAD (green/red, ⌥F5 for the next change, *revert* per chunk). Files reload when they change on disk, so you watch Claude's edits as they happen, and save themselves a second after you type. **Search** (⌘⇧F) finds text in the whole project, with match case, whole word and regular expressions; `.gitignore` is honoured. The branch chip switches branches, checks out remote ones, and creates a branch (and pushes it). The GitHub button opens the file at the cursor's line (⌥-click copies the link). Drag the line between panes to resize them.
+**Code panes** — file tree with git colours, editor with an inline diff against HEAD (green/red, ⌥F5 for the next change, *revert* per chunk). Files reload when they change on disk, so you watch Claude's edits as they happen, and save themselves a second after you type. **Search** (⌘⇧F) finds text in the whole project, with match case, whole word and regular expressions; `.gitignore` is honoured. The branch chip switches branches, checks out remote ones, and creates a branch (and pushes it). The GitHub button opens the file at the cursor's line (⌥-click copies the link); right-click a line for **Open on GitHub**. Drag the line between panes to resize them.
 
 **Terminal header** — **pull** runs `git pull` in the tab's projects (it lights up blue with a ↓ count when the remote has new commits; Fusion fetches quietly every 3 minutes). When claude or another program is in the terminal, the pull runs in the background instead (fast-forward only) and lists the result per project. **snap** (⌘⇧2) captures a screen area to the clipboard and pastes its path into the terminal. **claude** starts the tab's session. While claude runs, the header counts its tokens and what they would cost at Claude API list prices.
 
@@ -75,6 +75,8 @@ Dev and release builds share the same data folder, so quit one before starting t
 |---|---|
 | ⌘T / ⌘⇧T | New project tab / terminal tab |
 | ⌘1 … ⌘9 | Go to tab |
+| ⌘K / ⌘⌥P | Jump to a tab or a project |
+| ⌘⇧A | List all tabs |
 | ⌘⇧C / ⌘O | Clone a repo / add a folder |
 | ⌘⇧F | Search the project of the focused pane |
 | ⌘+ / ⌘- / ⌘0 | Font size of the focused terminal or editor |

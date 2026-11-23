@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../api";
-import { onFsChange, touches } from "./fsEvents";
+import { refreshGit, useGitStatuses } from "./gitStatus";
 
 // Commits on the remote that are not pulled yet: a background fetch keeps the behind count
-// true, and git status reads it. Shared by every tab: a project is fetched once per period.
+// true, and the shared git status reads it. Shared by every tab: a project is fetched once per period.
 
 const FETCH_EVERY = 3 * 60 * 1000;
 const lastFetch = new Map<string, number>();
@@ -29,52 +29,31 @@ export interface Incoming {
   checking: boolean;
 }
 
-/** The incoming commits of these projects, while `on` (the tab is open). */
+/** The incoming commits of these projects, while `on` (the tab is open). The count comes
+ *  from the shared git status (lib/gitStatus); a fetch every few minutes keeps it true. */
 export function useIncoming(paths: string[], on: boolean): Incoming {
-  const [behind, setBehind] = useState<Record<string, number>>({});
+  const statuses = useGitStatuses(paths, on);
   const [checking, setChecking] = useState(false);
   const key = paths.join("\n");
-  const pathsRef = useRef(paths);
-  pathsRef.current = paths;
 
   useEffect(() => {
+    if (!on) return;
     let gone = false;
-    let timer = 0;
-    const read = async () => {
-      const list = pathsRef.current;
-      const counts = await Promise.all(list.map((p) => api.gitStatus(p).then((s) => (s.repo ? s.behind : 0), () => 0)));
-      if (!gone) setBehind(Object.fromEntries(list.map((p, i) => [p, counts[i]])));
-    };
-    // A pull, a fetch from the terminal, a checkout: .git changes, the count is read again.
-    const soon = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(read, 400);
-    };
-    read();
-    const off = onFsChange((changed) => pathsRef.current.some((p) => touches(changed, p)) && soon());
-    if (!on) return () => {
-      gone = true;
-      clearTimeout(timer);
-      off();
-    };
+    const list = key ? key.split("\n") : [];
     const fetchAll = async () => {
       setChecking(true);
-      await Promise.all(pathsRef.current.map(fetchOnce));
-      if (!gone) {
-        setChecking(false);
-        read();
-      }
+      await Promise.all(list.map((p) => fetchOnce(p).then(() => refreshGit(p))));
+      if (!gone) setChecking(false);
     };
     fetchAll();
     const every = setInterval(fetchAll, FETCH_EVERY);
     return () => {
       gone = true;
-      clearTimeout(timer);
       clearInterval(every);
-      off();
     };
   }, [key, on]);
 
+  const behind = useMemo(() => Object.fromEntries(paths.map((p) => [p, statuses[p]?.repo ? statuses[p].behind : 0])), [statuses, key]);
   const total = Object.values(behind).reduce((a, b) => a + b, 0);
   return { behind, total, checking };
 }

@@ -112,6 +112,7 @@ export function Workspace({ tab, name, projects, active, split, onSplit, onRemov
                   onRemove={() => onRemove(p.path)}
                   zoomed={zoom === p.path}
                   hidden={hidden}
+                  live={active}
                   onZoom={() => toggle(p.path)}
                 />
               </div>

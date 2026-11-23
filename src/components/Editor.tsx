@@ -9,6 +9,7 @@ import { tags as t } from "@lezer/highlight";
 import { api } from "../api";
 import { onFsChange } from "../lib/fsEvents";
 import { C, MONO } from "../lib/theme";
+import { Icon } from "./Icons";
 import { fontKey, loadFont, saveFont } from "../lib/fontSize";
 
 // VS Code's diff colours: green for new and changed lines, red for deleted ones.
@@ -114,6 +115,8 @@ interface Props {
   fontId: string;
   /** A search result to show: its line, scrolled to the middle, the match selected. */
   jump?: { path: string; line: number; from: number; to: number; n: number } | null;
+  /** Open (or copy the link to) lines from..to on GitHub; unset outside a git repo. */
+  onGithub?: (copy: boolean, from: number, to: number) => void;
 }
 
 /** Autosave: this long after the last change (VS Code's "afterDelay"). */
@@ -122,7 +125,7 @@ const AUTOSAVE_MS = 1000;
 /** One file at a time. It saves itself AUTOSAVE_MS after a change and when it loses focus;
  *  ⌘S saves at once. When the file changes on disk (claude, git), the editor shows the new
  *  text, and the diff shows what moved. */
-export function Editor({ path, diff, head, onDirty, onLines, fontId, jump }: Props) {
+export function Editor({ path, diff, head, onDirty, onLines, fontId, jump, onGithub }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const open = useRef<string | null>(null);
@@ -139,6 +142,21 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId, jump }: Pro
 
   const linesRef = useRef(onLines);
   linesRef.current = onLines;
+  // The right-click menu: where it opens, and the lines it acts on.
+  const [menu, setMenu] = useState<{ x: number; y: number; from: number; to: number } | null>(null);
+  const contextMenu = (e: MouseEvent, v: EditorView) => {
+    e.preventDefault();
+    const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+    const sel = v.state.selection.main;
+    // Inside the selection: its lines. Elsewhere: the cursor moves there, as in VS Code.
+    if (pos !== null && (sel.empty || pos < sel.from || pos > sel.to)) v.dispatch({ selection: { anchor: pos } });
+    const now = v.state.selection.main;
+    const doc = v.state.doc;
+    setMenu({ x: e.clientX, y: e.clientY, from: doc.lineAt(now.from).number, to: doc.lineAt(now.to).number });
+    return true;
+  };
+  const contextRef = useRef(contextMenu);
+  contextRef.current = contextMenu;
 
   const setDirty = (d: boolean) => {
     dirty.current = d;
@@ -232,7 +250,10 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId, jump }: Pro
               syntaxHighlighting(highlight),
               diffSlot.current.of([]),
               // Leaving the editor (another pane, the terminal, another app) saves at once.
-              EditorView.domEventHandlers({ blur: () => void autosaveRef.current() }),
+              EditorView.domEventHandlers({
+                blur: () => void autosaveRef.current(),
+                contextmenu: (e, v) => contextRef.current(e, v),
+              }),
               EditorView.updateListener.of((u) => {
                 const local = u.docChanged && !u.transactions.some((tr) => tr.annotation(fromDisk));
                 if (local) {
@@ -346,11 +367,99 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId, jump }: Pro
         </div>
       )}
       <div ref={host} className={["min-h-0 flex-1", path && !error ? "" : "hidden"].join(" ")} />
+      {menu && (
+        <EditorMenu
+          at={menu}
+          view={view.current}
+          onGithub={onGithub && ((copy) => onGithub(copy, menu.from, menu.to))}
+          onClose={() => setMenu(null)}
+        />
+      )}
       {(!path || error) && (
         <div className="flex h-full items-center justify-center px-6 text-center text-xs text-muted">
           {error ?? "Pick a file in the tree"}
         </div>
       )}
+    </div>
+  );
+}
+
+/** The editor's right-click menu: the lines on GitHub, and the usual Cut / Copy / Paste (it
+ *  stands in for the system menu, so those must be here). */
+function EditorMenu({
+  at,
+  view,
+  onGithub,
+  onClose,
+}: {
+  at: { x: number; y: number; from: number; to: number };
+  view: EditorView | null;
+  onGithub?: (copy: boolean) => void;
+  onClose: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && onClose();
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    window.addEventListener("blur", onClose);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener("blur", onClose);
+    };
+  }, [onClose]);
+
+  const sel = view?.state.selection.main;
+  const selected = sel && !sel.empty ? view!.state.sliceDoc(sel.from, sel.to) : "";
+  const run = (fn: () => void | Promise<void>) => async () => {
+    onClose();
+    await fn();
+    view?.focus();
+  };
+  const copy = () => navigator.clipboard.writeText(selected);
+  const cut = async () => {
+    await navigator.clipboard.writeText(selected);
+    if (view && sel) view.dispatch({ changes: { from: sel.from, to: sel.to, insert: "" } });
+  };
+  const paste = async () => {
+    const text = await navigator.clipboard.readText().catch(() => "");
+    if (view && text) view.dispatch(view.state.replaceSelection(text));
+  };
+  const lines = at.from === at.to ? `line ${at.from}` : `lines ${at.from}–${at.to}`;
+  const item = "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] text-text hover:bg-[#04395e] disabled:opacity-40 disabled:hover:bg-transparent";
+
+  return (
+    <div
+      ref={box}
+      onContextMenu={(e) => e.preventDefault()}
+      style={{ left: Math.min(at.x, window.innerWidth - 250), top: Math.min(at.y, window.innerHeight - 220) }}
+      className="fixed z-50 w-[240px] rounded-lg bg-card p-1 shadow-float ring-1 ring-inset ring-white/[0.2]"
+    >
+      {onGithub && (
+        <>
+          <button onClick={run(() => onGithub(false))} className={item}>
+            <Icon name="github" className="h-3.5 w-3.5 text-muted" />
+            Open on GitHub
+            <span className="ml-auto text-[11px] text-faint">{lines}</span>
+          </button>
+          <button onClick={run(() => onGithub(true))} className={item}>
+            <Icon name="clone" className="h-3.5 w-3.5 rotate-180 text-muted" />
+            Copy GitHub link
+          </button>
+          <div className="my-1 h-px bg-[#2b2b2b]" />
+        </>
+      )}
+      <button onClick={run(cut)} disabled={!selected} className={item}>
+        Cut<span className="ml-auto text-[11px] text-faint">⌘X</span>
+      </button>
+      <button onClick={run(copy)} disabled={!selected} className={item}>
+        Copy<span className="ml-auto text-[11px] text-faint">⌘C</span>
+      </button>
+      <button onClick={run(paste)} className={item}>
+        Paste<span className="ml-auto text-[11px] text-faint">⌘V</span>
+      </button>
     </div>
   );
 }

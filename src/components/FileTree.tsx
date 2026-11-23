@@ -17,11 +17,14 @@ interface Props {
   /** Changes on ⌘⇧F: the Search mode opens and its box gets the focus. */
   searchKey: number;
   onFound: (j: Jump) => void;
+  /** Its tab is open. A hidden tab's tree reloads nothing: it notes a change, and reloads
+   *  its open folders once when the tab opens. */
+  live: boolean;
 }
 
 /** A project's files, or only its changed ones. Folders load when they open, and load again
  *  when something in them changes on disk. Git state colours each name, as in VS Code. */
-export function FileTree({ root, current, changes, onOpen, searchKey, onFound }: Props) {
+export function FileTree({ root, current, changes, onOpen, searchKey, onFound, live }: Props) {
   const [mode, setMode] = useState<"all" | "changed" | "search">("all");
   useEffect(() => {
     if (searchKey > 0) setMode("search");
@@ -31,6 +34,9 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound }:
   const [recent, setRecent] = useState<Set<string>>(() => new Set());
   const openRef = useRef(open);
   openRef.current = open;
+  const liveRef = useRef(live);
+  liveRef.current = live;
+  const missed = useRef(false);
 
   const load = useCallback(async (dir: string) => {
     try {
@@ -43,11 +49,15 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound }:
 
   useEffect(() => {
     load(root);
-    const refresh = () => openRef.current.forEach((d) => load(d));
+    const refresh = () => (liveRef.current ? openRef.current.forEach((d) => load(d)) : (missed.current = true));
     window.addEventListener("focus", refresh);
     const off = onFsChange((paths) => {
       const mine = paths.filter((p) => (p === root || p.startsWith(root + "/")) && !p.includes("/.git/") && !p.endsWith("/.git"));
       if (mine.length === 0) return;
+      if (!liveRef.current) {
+        missed.current = true;
+        return;
+      }
       // Reload each open folder that holds a changed path (all of them on a rescan of the root).
       const dirs = new Set(mine.map(dirOf));
       openRef.current.forEach((d) => (mine.includes(d) || dirs.has(d)) && load(d));
@@ -60,6 +70,12 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound }:
       off();
     };
   }, [root, load]);
+  useEffect(() => {
+    if (live && missed.current) {
+      missed.current = false;
+      openRef.current.forEach((d) => load(d));
+    }
+  }, [live, load]);
 
   const toggle = (dir: string) => {
     const next = new Set(open);

@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { GitStatus, Project } from "../types";
 import { Changes } from "../lib/changes";
-import { onFsChange, touches } from "../lib/fsEvents";
 import { FileTree } from "./FileTree";
 import { Editor } from "./Editor";
 import { Icon } from "./Icons";
 import { ZoomBadge } from "./ZoomBadge";
 import { BranchChip } from "./BranchMenu";
+import { useGitStatus } from "../lib/gitStatus";
 import type { Jump } from "./SearchPanel";
 import { blockDoubleClick, useZoomMotion } from "../lib/zoomPane";
 
@@ -19,46 +19,21 @@ function dotColor(g: GitStatus | null): string {
   return "bg-status-done";
 }
 
-/** Git state, read again when something in the project changes on disk (.git included). */
-function useGit(path: string): GitStatus | null {
-  const [st, setSt] = useState<GitStatus | null>(null);
-  useEffect(() => {
-    let gone = false;
-    let timer = 0;
-    const poll = () => api.gitStatus(path).then((s) => !gone && setSt(s), () => {});
-    // A burst of changes (a checkout, claude's edits) is one git status, 250 ms after the last.
-    const soon = () => {
-      clearTimeout(timer);
-      timer = window.setTimeout(poll, 250);
-    };
-    poll();
-    const off = onFsChange((paths) => touches(paths, path) && soon());
-    // A slow fallback, for changes the watcher cannot see (a folder outside the project).
-    const slow = setInterval(poll, 30000);
-    window.addEventListener("focus", poll);
-    return () => {
-      gone = true;
-      clearTimeout(timer);
-      off();
-      clearInterval(slow);
-      window.removeEventListener("focus", poll);
-    };
-  }, [path]);
-  return st;
-}
-
 /** One project in a tab: its header, its file tree and one editor. */
 export function Pane({
   project,
   onRemove,
   zoomed,
   hidden,
+  live,
   onZoom,
 }: {
   project: Project;
   onRemove: () => void;
   zoomed: boolean;
   hidden: boolean;
+  /** The pane's tab is open. */
+  live: boolean;
   onZoom: () => void;
 }) {
   const [file, setFile] = useState<string | null>(null);
@@ -75,9 +50,9 @@ export function Pane({
   const [linkNote, setLinkNote] = useState<string | null>(null);
 
   // The file on GitHub, at the cursor's line or the selected lines. ⌥-click copies the link.
-  const github = async (copy: boolean) => {
+  const github = async (copy: boolean, at?: [number, number]) => {
     if (!file) return;
-    const [from, to] = lines.current ?? [undefined, undefined];
+    const [from, to] = at ?? lines.current ?? [undefined, undefined];
     try {
       const url = await api.githubUrl(file, from, to);
       if (copy) {
@@ -91,7 +66,8 @@ export function Pane({
     }
     setTimeout(() => setLinkNote(null), 2500);
   };
-  const git = useGit(project.path);
+  // Read only while the tab is open: a hidden tab's panes wait until it opens.
+  const git = useGitStatus(project.path, live);
   const block = useZoomMotion<HTMLElement>(zoomed, hidden);
   const changes = useMemo(() => new Changes(git), [git]);
   const rel = file?.slice(project.path.length + 1);
@@ -145,11 +121,20 @@ export function Pane({
       <div className="flex min-h-0 flex-1">
         {tree && (
           <div className="w-56 shrink-0 overflow-auto border-r border-[#2b2b2b]">
-            <FileTree root={project.path} current={file} changes={changes} onOpen={setFile} searchKey={searchKey} onFound={openHit} />
+            <FileTree root={project.path} current={file} changes={changes} onOpen={setFile} searchKey={searchKey} onFound={openHit} live={live} />
           </div>
         )}
         <div className="min-w-0 flex-1">
-          <Editor path={file} jump={jump} diff head={git?.head ?? ""} onDirty={setDirty} onLines={(a, b) => (lines.current = [a, b])} fontId={project.path} />
+          <Editor
+            path={file}
+            jump={jump}
+            diff
+            head={git?.head ?? ""}
+            onDirty={setDirty}
+            onLines={(a, b) => (lines.current = [a, b])}
+            fontId={project.path}
+            onGithub={git?.repo ? (copy, from, to) => github(copy, [from, to]) : undefined}
+          />
         </div>
       </div>
     </section>

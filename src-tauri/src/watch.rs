@@ -15,9 +15,24 @@ use tauri::{AppHandle, Emitter, Manager};
 #[derive(Default)]
 pub struct Watches(Mutex<HashMap<String, Debouncer<RecommendedWatcher>>>);
 
-/// Folders whose changes the UI does not show: they change often and are large.
+/// Changes the UI does not show: build and cache folders (they change often and are large),
+/// and git's own bookkeeping. .git/HEAD, refs and index stay: a switch, a commit, a `git add`.
 fn ignored(p: &Path) -> bool {
-    p.components().any(|c| matches!(c.as_os_str().to_str(), Some("node_modules" | "target" | ".next" | "dist")))
+    let mut in_git = false;
+    for c in p.components() {
+        let Some(name) = c.as_os_str().to_str() else { continue };
+        if in_git && matches!(name, "objects" | "logs" | "lfs" | "hooks") {
+            return true;
+        }
+        in_git = name == ".git";
+        if matches!(
+            name,
+            "node_modules" | "target" | ".next" | "dist" | ".venv" | "venv" | "__pycache__" | ".ruff_cache" | ".mypy_cache" | ".pytest_cache" | ".terraform" | ".turbo" | ".cache"
+        ) {
+            return true;
+        }
+    }
+    p.extension().is_some_and(|e| e == "lock") && p.components().any(|c| c.as_os_str() == ".git")
 }
 
 pub fn watch(app: &AppHandle, root: &str) -> Result<(), String> {
@@ -54,4 +69,24 @@ pub fn watch(app: &AppHandle, root: &str) -> Result<(), String> {
 /// Stops watching a project: its debouncer goes, and with it the FSEvents watch.
 pub fn unwatch(app: &AppHandle, root: &str) {
     app.state::<Watches>().0.lock().unwrap().remove(root);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ignored;
+    use std::path::Path;
+
+    #[test]
+    fn keeps_what_the_ui_shows() {
+        for p in ["/r/src/main.rs", "/r/.git/HEAD", "/r/.git/index", "/r/.git/refs/heads/main", "/r/.github/ci.yml"] {
+            assert!(!ignored(Path::new(p)), "{p}");
+        }
+    }
+
+    #[test]
+    fn drops_noise() {
+        for p in ["/r/.git/objects/ab/cd", "/r/.git/logs/HEAD", "/r/.git/index.lock", "/r/a/__pycache__/x.pyc", "/r/.venv/bin/python", "/r/node_modules/x"] {
+            assert!(ignored(Path::new(p)), "{p}");
+        }
+    }
 }

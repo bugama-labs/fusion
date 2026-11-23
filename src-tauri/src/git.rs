@@ -2,7 +2,9 @@
 
 use crate::projects::{err, Projects};
 use serde::Serialize;
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 use std::process::Command;
 use tauri::State;
 
@@ -21,43 +23,94 @@ pub struct GitStatus {
     files: Vec<(String, char)>,
 }
 
+/// A read-only git call. No optional locks: else `git status` refreshes .git/index, the
+/// watcher sees the write, the UI asks for the status again, and that loops without end.
 fn git(dir: &Path, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git").arg("-C").arg(dir).args(args).output().map_err(err)
+    Command::new("git").arg("-C").arg(dir).args(args).env("GIT_OPTIONAL_LOCKS", "0").output().map_err(err)
 }
 
+/// Each project's repo root, found once: a repo does not move under its project. Only a found
+/// root is kept, so a folder that becomes a repo later is seen then.
+fn root_of(p: &Path) -> Result<Option<String>, String> {
+    static ROOTS: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+    let roots = ROOTS.get_or_init(Default::default);
+    if let Some(r) = roots.lock().unwrap().get(p) {
+        return Ok(Some(r.clone()));
+    }
+    let top = git(p, &["rev-parse", "--show-toplevel"])?;
+    if !top.status.success() {
+        return Ok(None);
+    }
+    let root = String::from_utf8_lossy(&top.stdout).trim().to_string();
+    roots.lock().unwrap().insert(p.to_path_buf(), root.clone());
+    Ok(Some(root))
+}
+
+/// One git call per status (porcelain v2 has the HEAD commit too): it runs on each change on
+/// disk, for each project of the open tab.
 #[tauri::command]
 pub async fn git_status(projects: State<'_, Projects>, path: String) -> Result<GitStatus, String> {
     let p = projects.guard(&path)?;
     // Status paths are relative to the repo root, which can be above the project folder.
-    let top = git(&p, &["rev-parse", "--show-toplevel"])?;
-    if !top.status.success() {
-        return Ok(GitStatus::default());
-    }
-    let root = String::from_utf8_lossy(&top.stdout).trim().to_string();
-    let head = git(&p, &["rev-parse", "-q", "--verify", "HEAD"])?;
+    let Some(root) = root_of(&p)? else { return Ok(GitStatus::default()) };
     // -uall: each new file, not its new folder, so every entry opens in the editor.
-    let out = git(&p, &["status", "--porcelain=v1", "--branch", "-z", "-uall"])?;
+    let out = git(&p, &["status", "--porcelain=v2", "--branch", "-z", "-uall"])?;
     if !out.status.success() {
         return Ok(GitStatus::default());
     }
-    let text = String::from_utf8_lossy(&out.stdout);
+    Ok(parse_status(&String::from_utf8_lossy(&out.stdout), &root))
+}
+
+/// `git status --porcelain=v2 --branch -z` to a GitStatus, with absolute paths under `root`.
+fn parse_status(text: &str, root: &str) -> GitStatus {
+    let mut st = GitStatus { repo: true, ..Default::default() };
     let mut entries = text.split('\0').filter(|e| !e.is_empty());
-    let head = String::from_utf8_lossy(&head.stdout).trim().to_string();
-    let mut st = GitStatus { repo: true, head, ..Default::default() };
-    if let Some(head) = entries.next().and_then(|l| l.strip_prefix("## ")) {
-        parse_head(head, &mut st);
-    }
     while let Some(e) = entries.next() {
-        let (xy, file) = e.split_at(e.len().min(3));
-        let xy = xy.trim_end();
-        // A rename or copy is followed by its old path.
-        if xy.contains('R') || xy.contains('C') {
-            entries.next();
-        }
+        let (kind, rest) = e.split_once(' ').unwrap_or((e, ""));
+        let (xy, file) = match kind {
+            "#" => {
+                let (key, value) = rest.split_once(' ').unwrap_or((rest, ""));
+                match key {
+                    "branch.oid" if value != "(initial)" => st.head = value.into(),
+                    "branch.head" => st.branch = if value == "(detached)" { "detached".into() } else { value.into() },
+                    "branch.ab" => {
+                        for n in value.split(' ') {
+                            if let Some(a) = n.strip_prefix('+') {
+                                st.ahead = a.parse().unwrap_or(0);
+                            } else if let Some(b) = n.strip_prefix('-') {
+                                st.behind = b.parse().unwrap_or(0);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
+            // "1 XY sub mH mI mW hH hI path"
+            "1" => match rest.splitn(8, ' ').collect::<Vec<_>>()[..] {
+                [xy, .., file] => (xy, file),
+                _ => continue,
+            },
+            // "2 XY sub mH mI mW hH hI score path", then the old path as its own entry.
+            "2" => {
+                entries.next();
+                match rest.splitn(9, ' ').collect::<Vec<_>>()[..] {
+                    [xy, .., file] => (xy, file),
+                    _ => continue,
+                }
+            }
+            // "u XY sub m1 m2 m3 mW h1 h2 h3 path": a merge conflict.
+            "u" => match rest.splitn(10, ' ').collect::<Vec<_>>()[..] {
+                [xy, .., file] => (xy, file),
+                _ => continue,
+            },
+            "?" => ("??", rest),
+            _ => continue,
+        };
         st.files.push((format!("{root}/{file}"), code(xy)));
     }
     st.dirty = st.files.len() as u32;
-    Ok(st)
+    st
 }
 
 /// "XY" from git status to one letter, the worktree's view first.
@@ -367,37 +420,28 @@ pub fn open_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
-/// "main...origin/main [ahead 1, behind 2]", "No commits yet on main" or "HEAD (no branch)".
-fn parse_head(head: &str, st: &mut GitStatus) {
-    let head = head.strip_prefix("No commits yet on ").unwrap_or(head);
-    let (name, rest) = head.split_once(" [").unwrap_or((head, ""));
-    let name = name.split("...").next().unwrap_or(name);
-    st.branch = if name.starts_with("HEAD") { "detached".into() } else { name.into() };
-    for part in rest.trim_end_matches(']').split(", ") {
-        if let Some(n) = part.strip_prefix("ahead ") {
-            st.ahead = n.parse().unwrap_or(0);
-        } else if let Some(n) = part.strip_prefix("behind ") {
-            st.behind = n.parse().unwrap_or(0);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn heads() {
-        let mut st = GitStatus::default();
-        parse_head("main...origin/main [ahead 1, behind 2]", &mut st);
-        assert_eq!((st.branch.as_str(), st.ahead, st.behind), ("main", 1, 2));
+    fn status_v2() {
+        let text = "# branch.oid 1234abcd\0# branch.head main\0# branch.upstream origin/main\0# branch.ab +1 -2\0\
+1 .M N... 100644 100644 100644 aa bb src/a b.rs\0\
+2 R. N... 100644 100644 100644 aa bb R100 new.rs\0old.rs\0\
+u UU N... 100644 100644 100644 100644 aa bb cc conflict.rs\0\
+? notes.txt\0";
+        let st = parse_status(text, "/r");
+        assert_eq!((st.branch.as_str(), st.head.as_str(), st.ahead, st.behind), ("main", "1234abcd", 1, 2));
+        assert_eq!(
+            st.files,
+            vec![("/r/src/a b.rs".into(), 'M'), ("/r/new.rs".into(), 'R'), ("/r/conflict.rs".into(), 'M'), ("/r/notes.txt".into(), 'U')]
+        );
+        assert_eq!(st.dirty, 4);
 
-        let mut st = GitStatus::default();
-        parse_head("No commits yet on dev", &mut st);
-        assert_eq!(st.branch, "dev");
-
-        let mut st = GitStatus::default();
-        parse_head("HEAD (no branch)", &mut st);
+        let st = parse_status("# branch.oid (initial)\0# branch.head dev\0", "/r");
+        assert_eq!((st.branch.as_str(), st.head.as_str()), ("dev", ""));
+        let st = parse_status("# branch.oid ab\0# branch.head (detached)\0", "/r");
         assert_eq!(st.branch, "detached");
     }
 

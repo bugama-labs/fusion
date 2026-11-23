@@ -21,17 +21,34 @@ export interface Tab {
   projects: string[];
   /** The project panes' shares of the width, in pane order (they sum to 1). */
   widths?: number[];
+  /** The code area's share of the height, this tab's own; the terminal has the rest. */
+  split?: number;
 }
 
 export interface Layout {
   tabs: Tab[];
   active: string | null;
-  /** The code area's share of the height; the terminal has the rest. */
+  /** The code area's share of the height in a tab that has no split of its own (one saved
+   *  before splits were per tab). It does not change: a drag sets the tab's own split. */
   split: number;
   /** Session restore: each shell's folder and foreground command, by PTY id. */
   shells?: Record<string, { cwd?: string | null; command?: string | null }>;
   /** The names the user gave terminals, by PTY id. */
   names?: Record<string, string>;
+  /** Project groups in the sidebar, in order. */
+  groups?: ProjectGroup[];
+}
+
+/** A group of projects in the sidebar, as Chrome groups tabs. */
+export interface ProjectGroup {
+  id: string;
+  /** May be empty: an unnamed group shows its colour only. */
+  name: string;
+  /** `#rrggbb`, from lib/groups GROUP_COLORS. */
+  color: string;
+  collapsed?: boolean;
+  /** Project paths, in the order they joined. */
+  paths: string[];
 }
 
 export interface DirEntry {

@@ -137,6 +137,7 @@ export function TermTab({ tab, active, onChange, onEmpty }: Props) {
               onClose={() => close(p.id)}
               zoomed={zoom === p.id}
               hidden={!!zoom && zoom !== p.id}
+              live={active}
               onZoom={() => {
                 setFocus(p.id);
                 toggleZoom(p.id);
@@ -178,6 +179,7 @@ function TermPane({
   onClose,
   zoomed,
   hidden,
+  live,
   onZoom,
 }: {
   id: string;
@@ -191,10 +193,12 @@ function TermPane({
   onClose: () => void;
   zoomed: boolean;
   hidden: boolean;
+  /** Its tab is open: only then is the token count read. */
+  live: boolean;
   onZoom: () => void;
 }) {
   const block = useZoomMotion<HTMLElement>(zoomed, hidden);
-  const { usage, running: claudeRuns } = useClaudeUsage(id, true, !hidden);
+  const { usage, running: claudeRuns } = useClaudeUsage(id, true, live && !hidden);
   const fit = "calc(var(--window-radius) - var(--frame-gap))";
   return (
     <section
