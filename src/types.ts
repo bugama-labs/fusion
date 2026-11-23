@@ -1,0 +1,68 @@
+export interface Project {
+  name: string;
+  path: string;
+}
+
+/** A terminal tab's panes, as iTerm splits them: a shell, or a row (side by side) or a
+ *  column (stacked) of parts. `sizes` are the parts' shares, summing to 1. */
+export type Split =
+  | { kind: "term"; id: string }
+  | { kind: "split"; dir: "row" | "col"; parts: Split[]; sizes: number[] };
+
+export interface Tab {
+  id: string;
+  /** "terminal": only split shells, no projects. Unset: a project tab. */
+  kind?: "terminal";
+  /** The terminal tab's panes. */
+  term?: Split;
+  /** Set when the user renames the tab; otherwise the project names. */
+  name?: string;
+  /** Project paths, in pane order. */
+  projects: string[];
+  /** The project panes' shares of the width, in pane order (they sum to 1). */
+  widths?: number[];
+}
+
+export interface Layout {
+  tabs: Tab[];
+  active: string | null;
+  /** The code area's share of the height; the terminal has the rest. */
+  split: number;
+  /** Session restore: each shell's folder and foreground command, by PTY id. */
+  shells?: Record<string, { cwd?: string | null; command?: string | null }>;
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  dir: boolean;
+}
+
+export interface GitStatus {
+  repo: boolean;
+  branch: string;
+  /** The HEAD commit; "" before the first commit. */
+  head: string;
+  dirty: number;
+  ahead: number;
+  behind: number;
+  /** [absolute path, M | A | D | U | R]. An untracked folder's path ends in "/". */
+  files: [string, string][];
+}
+
+export interface Branch {
+  name: string;
+  /** The branch it tracks (origin/main), or "". */
+  upstream: string;
+  /** When its last commit was made: "2 days ago". */
+  when: string;
+}
+
+export interface Branches {
+  current: string;
+  local: Branch[];
+  /** Remote branches with no local branch of the same name. */
+  remote: Branch[];
+}
+
+export type PtyEvent = { kind: "data"; data: string } | { kind: "exit" };
