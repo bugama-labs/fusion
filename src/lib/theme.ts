@@ -1,6 +1,6 @@
 import type { ITheme } from "@xterm/xterm";
 
-// scooper's tokens (tailwind.config.js), for the two parts Tailwind cannot style.
+// The design tokens (tailwind.config.js), for the two parts Tailwind cannot style.
 // The fonts and the terminal colours are VS Code's defaults on macOS.
 export const MONO = 'Menlo, Monaco, "SF Mono", monospace';
 

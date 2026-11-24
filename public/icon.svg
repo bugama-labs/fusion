@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- Scooper's icon (scooper/ui/public/icon.svg), a black sphere lit from the upper left,
+  <!-- Fusion's icon: a black sphere lit from the upper left,
        on a full-bleed black square. macOS 26 trims a full square to its own icon shape;
        an icon with transparent corners gets a white plate behind it instead. -->
   <defs>

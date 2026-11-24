@@ -11,8 +11,8 @@ Fusion runs on Apple Silicon Macs with macOS 13 or later.
 ### From the release (no build tools)
 
 ```sh
-gh release download v0.2.3 -R prompt-security/fusion -p '*.dmg'
-open Fusion_0.2.3_aarch64.dmg
+gh release download v0.2.4 -R yevgeniyo-ps/fusion -p '*.dmg'
+open Fusion_0.2.4_aarch64.dmg
 ```
 
 Drag **Fusion** to **Applications**, then open it from Launchpad or Spotlight.
@@ -37,7 +37,7 @@ To update, quit Fusion and install the new DMG the same way. Your projects, tabs
 Requirements: Node 24+, Rust (`brew install rustup && rustup default stable`), Xcode Command Line Tools. `npm ci` reads `package-lock.json`, which resolves through the company's CodeArtifact registry: log in to it first.
 
 ```sh
-git clone git@github.com:prompt-security/fusion.git && cd fusion
+git clone git@github.com:yevgeniyo-ps/fusion.git && cd fusion
 npm ci
 npm run tauri build
 cp -R src-tauri/target/release/bundle/macos/Fusion.app /Applications/

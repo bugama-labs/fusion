@@ -1,5 +1,5 @@
 /** @type {import('tailwindcss').Config} */
-// The tokens are scooper's (scooper/ui/tailwind.config.js): black surfaces, hairline rings,
+// The design tokens: black surfaces, hairline rings,
 // and the three status colours as the only colour. Fusion uses them for git state.
 // Fonts, text greys and the syntax and terminal colours follow VS Code instead, for contrast.
 export default {
@@ -12,7 +12,7 @@ export default {
         card: "#101113",
         border: "#383c44",
         hover: "#17181a",
-        // Brighter than scooper's #7a7d85 / #4a4d55: these are VS Code's description and
+        // Brighter than a plain #7a7d85 / #4a4d55: these are VS Code's description and
         // disabled greys, readable on black for hours.
         muted: "#9d9d9d",
         faint: "#6e7681",

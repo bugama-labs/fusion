@@ -1,7 +1,7 @@
-// One set of thin line icons (16 px, 1.5 stroke), drawn the way scooper's PlatformNav draws them.
+// One set of thin line icons (16 px, 1.5 stroke).
 
-type IconName =
-  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "file" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize" | "pencil" | "select" | "more" | "sort" | "search";
+export type IconName =
+  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize" | "pencil" | "select" | "more" | "sort" | "search" | "settings";
 
 const ICONS: Record<IconName, React.ReactNode> = {
   chevron: <path d="m6 4 4 4-4 4" />,
@@ -9,7 +9,6 @@ const ICONS: Record<IconName, React.ReactNode> = {
   close: <path d="m4.5 4.5 7 7M11.5 4.5l-7 7" />,
   plus: <path d="M8 3.25v9.5M3.25 8h9.5" />,
   folder: <path d="M2.25 4.5c0-.7.55-1.25 1.25-1.25h2.6l1.5 1.5h4.9c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25h-9c-.7 0-1.25-.55-1.25-1.25z" />,
-  file: <><path d="M4 2.25h5l3 3v8.5H4z" /><path d="M9 2.25v3h3" /></>,
   branch: <><circle cx="4.5" cy="3.75" r="1.5" /><circle cx="4.5" cy="12.25" r="1.5" /><circle cx="11.5" cy="5.25" r="1.5" /><path d="M4.5 5.25v5.5M11.5 6.75c0 2.5-2 3-5 4" /></>,
   clone: <><path d="M4.25 2.25h7.5v9.5h-7.5a1.5 1.5 0 0 0-1.5 1.5V3.75a1.5 1.5 0 0 1 1.5-1.5Z" /><path d="M2.75 13.25a1.5 1.5 0 0 0 1.5 1.5h7.5v-3" /><path d="M8 4.5v4M6.25 6.75 8 8.5l1.75-1.75" /></>,
   folderPlus: <><path d="M2.25 4.5c0-.7.55-1.25 1.25-1.25h2.6l1.5 1.5h4.9c.7 0 1.25.55 1.25 1.25v5.5c0 .7-.55 1.25-1.25 1.25h-9c-.7 0-1.25-.55-1.25-1.25z" /><path d="M8 7v3.5M6.25 8.75h3.5" /></>,
@@ -26,6 +25,7 @@ const ICONS: Record<IconName, React.ReactNode> = {
   select: <><rect x="2.25" y="2.75" width="4.5" height="4.5" rx="1" /><path d="m3.25 5 1 1 1.75-2" /><rect x="2.25" y="9" width="4.5" height="4.5" rx="1" /><path d="M9 5h4.75M9 11.25h4.75" /></>,
   more: <><circle cx="3.5" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="8" cy="8" r="1" fill="currentColor" stroke="none" /><circle cx="12.5" cy="8" r="1" fill="currentColor" stroke="none" /></>,
   sort: <path d="M4.5 3v10M2.5 11 4.5 13l2-2M9 4h4.5M9 8h3.25M9 12h2" />,
+  settings: <><circle cx="8" cy="8" r="2" /><path d="M6.9 1.75h2.2l.35 1.75 1.3.75 1.7-.55 1.1 1.9-1.35 1.2v1.5l1.35 1.2-1.1 1.9-1.7-.55-1.3.75-.35 1.75H6.9l-.35-1.75-1.3-.75-1.7.55-1.1-1.9 1.35-1.2V7.2L2.45 6l1.1-1.9 1.7.55 1.3-.75z" /></>,
   search: <><circle cx="7" cy="7" r="4.25" /><path d="m10.25 10.25 3 3" /></>,
   spark: <path d="M8 2.25c.45 2.9 1.85 4.3 4.75 4.75-2.9.45-4.3 1.85-4.75 4.75C7.55 8.85 6.15 7.45 3.25 7 6.15 6.55 7.55 5.15 8 2.25Z" />,
 };
@@ -38,7 +38,7 @@ export function Icon({ name, className = "h-4 w-4" }: { name: IconName; classNam
   );
 }
 
-/** "fu" + "sion", as scooper writes "sco" + "ops". */
+/** "fu" + "sion": the first part bright, the second dim. */
 export function Wordmark() {
   return (
     <span className="text-[40px] font-light leading-none tracking-[-0.025em]">
