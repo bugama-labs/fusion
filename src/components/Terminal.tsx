@@ -42,6 +42,8 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom,
   const term = useRef<TermHandle | null>(null);
   const block = useZoomMotion<HTMLElement>(zoomed, hidden);
   const [note, setNote] = useState<string | null>(null);
+  // The GitHub PR links the shells here printed (Claude made PRs): a button opens each.
+  const pr = usePrLinks();
   const [menu, setMenu] = useState(false);
   const incoming = useIncoming(projects.map((p) => p.path), active);
   // The first terminal and the ones beside it: their widths, and the drag between two.
@@ -165,6 +167,9 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom,
         <Icon name="terminal" className="h-3.5 w-3.5 text-muted" />
         {zoomed && <ZoomBadge />}
         {note && <span className="truncate text-[12px] text-[#e2c08d]">{note}</span>}
+        {pr.urls.map((url) => (
+          <PrButton key={url} url={url} onClose={() => pr.hide(url)} />
+        ))}
         <span className="relative ml-auto flex items-center">
           <PullButton projects={projects} incoming={incoming} open={menu} onMenu={setMenu} onPull={pull} />
           {pulled && <PullResults rows={pulled} onClose={() => setPulled(null)} />}
@@ -179,7 +184,7 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom,
       </header>
       <div ref={row} className="flex min-h-0 flex-1">
         <div style={{ flexGrow: widths[0], flexBasis: 0 }} className="flex min-h-0 min-w-0 flex-col">
-          <TermView ptyId={tabId} plain={false} ready={dir !== null} focused={active} onHandle={(h) => (term.current = h)} />
+          <TermView ptyId={tabId} plain={false} ready={dir !== null} focused={active} onHandle={(h) => (term.current = h)} onScreen={pr.scan} />
         </div>
         {sideTerms.map((id, i) => (
           <div key={id} className="contents">
@@ -198,7 +203,7 @@ export function Terminal({ tabId, dir, active, projects, zoomed, hidden, onZoom,
             >
               <Icon name="close" className="h-3 w-3" />
             </button>
-            <TermView ptyId={id} plain ready={dir !== null} cwd={dir ?? undefined} focused={false} />
+            <TermView ptyId={id} plain ready={dir !== null} cwd={dir ?? undefined} focused={false} onScreen={pr.scan} />
           </div>
           </div>
         ))}
@@ -337,5 +342,57 @@ function PullResults({ rows, onClose }: { rows: { name: string; ok?: boolean; su
         </div>
       ))}
     </div>
+  );
+}
+
+const PR_LINK = /https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+(?=\D)/g;
+
+/** Finds GitHub PR links (as `gh pr create` prints them, and Claude after it) in what the
+ *  terminals show. Each link counts once: a hidden or merged one does not come back while it
+ *  is still on the screen. */
+function usePrLinks() {
+  const [urls, setUrls] = useState<string[]>([]);
+  const seen = useRef(new Set<string>());
+  const scan = useRef((text: string) => {
+    const fresh = [...new Set((text + "\n").match(PR_LINK) ?? [])].filter((u) => !seen.current.has(u));
+    if (fresh.length === 0) return;
+    fresh.forEach((u) => seen.current.add(u));
+    // The newest last; at most four.
+    setUrls((u) => [...u, ...fresh].slice(-4));
+  }).current;
+  const hide = (url: string) => setUrls((u) => u.filter((x) => x !== url));
+  // A merged or closed PR's button goes, and so does a link GitHub does not know (a link
+  // read wrong): checked on GitHub each minute, and at once.
+  useEffect(() => {
+    if (urls.length === 0) return;
+    const check = () =>
+      urls.forEach((url) =>
+        api.prState(url).then(
+          (state) => (state === "MERGED" || state === "CLOSED") && hide(url),
+          (e) => /not found|could not resolve|no pull requests/i.test(String(e)) && hide(url),
+        ),
+      );
+    check();
+    const id = setInterval(check, 60_000);
+    return () => clearInterval(id);
+  }, [urls]);
+  return { urls, scan, hide };
+}
+
+/** A bright button in the terminal's header: the PR Claude made, opened on GitHub. */
+function PrButton({ url, onClose }: { url: string; onClose: () => void }) {
+  const n = url.slice(url.lastIndexOf("/") + 1);
+  const repo = url.split("/")[4];
+  return (
+    <span className="flex shrink-0 items-center overflow-hidden rounded-full bg-[#2ea043] text-white shadow-[0_0_12px_rgba(46,160,67,0.55)]">
+      <button onClick={() => api.openUrl(url)} title={url} className="flex items-center gap-1.5 py-0.5 pl-2.5 pr-1.5 text-[12px] font-semibold hover:bg-white/[0.12]">
+        <Icon name="github" className="h-3.5 w-3.5" />
+        PR #{n}
+        <span className="font-normal text-white/80">{repo}</span>
+      </button>
+      <button onClick={onClose} title="Hide" className="py-1 pl-1 pr-2 text-white/80 hover:bg-white/[0.12] hover:text-white">
+        <Icon name="close" className="h-3 w-3" />
+      </button>
+    </span>
   );
 }

@@ -65,6 +65,69 @@ pub fn data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(d)
 }
 
+/// A text tab being closed: its text goes to closed-notes/<unix time> <name>.md in the data
+/// folder, so closing one never loses what was written. Returns the file.
+#[tauri::command]
+pub fn note_archive(app: AppHandle, name: String, text: String) -> Result<String, String> {
+    let dir = data_dir(&app)?.join("closed-notes");
+    fs::create_dir_all(&dir).map_err(err)?;
+    let safe: String = name.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '-' }).take(60).collect();
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let file = dir.join(format!("{secs} {}.md", safe.trim()));
+    fs::write(&file, text).map_err(err)?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+/// A macOS notification (a task's reminder). The texts go to osascript as arguments, never
+/// into the script, so nothing in them runs.
+#[tauri::command]
+pub fn notify(title: String, body: String) -> Result<(), String> {
+    Command::new("/usr/bin/osascript")
+        .args(["-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv) sound name \"Glass\"", "-e", "end run", &title, &body])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|mut child| {
+            // Reaped when it ends, so no zombie stays behind.
+            std::thread::spawn(move || child.wait());
+        })
+        .map_err(err)
+}
+
+/// An icon drawn by Claude: `claude -p` with the user's words, in a login shell (so the
+/// user's PATH and Claude login apply; the words go in as an argument, never into the
+/// script). Returns only the SVG out of the answer.
+#[tauri::command]
+pub async fn icon_from_claude(prompt: String) -> Result<String, String> {
+    let ask = format!(
+        "Draw a simple, bold app icon of: {prompt}. Reply with only one SVG element, nothing else: \
+         viewBox=\"0 0 64 64\", no text, no scripts, no external references, flat colours that read on a dark background."
+    );
+    tauri::async_runtime::spawn_blocking(move || {
+        let out = Command::new("/bin/zsh")
+            .args(["-lc", "claude -p \"$1\" --output-format text", "fusion", &ask])
+            .current_dir(home())
+            // Not a Fusion tab's shell: the user's own claude and settings.
+            .env_remove("ZDOTDIR")
+            .env_remove("FUSION_TAB_DIR")
+            .env_remove("FUSION_USER_ZDOTDIR")
+            .env_remove("CLAUDECODE")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(err)?;
+        let text = String::from_utf8_lossy(&out.stdout);
+        let start = text.find("<svg").ok_or_else(|| {
+            let e = String::from_utf8_lossy(&out.stderr);
+            if e.trim().is_empty() { "Claude did not draw an SVG.".to_string() } else { e.trim().to_string() }
+        })?;
+        let end = text.rfind("</svg>").ok_or("Claude's SVG is not complete.")? + "</svg>".len();
+        Ok(text[start..end].to_string())
+    })
+    .await
+    .map_err(err)?
+}
+
 fn name_of(path: &Path) -> String {
     path.file_name().map_or_else(|| path.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }

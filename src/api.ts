@@ -85,11 +85,19 @@ export const api = {
 
   /** `plain`: a shell in `cwd`, else the home folder (a terminal tab's pane), not in the tab folder. */
   /** The Claude plan's limits (src-tauri/src/plan.rs); null when they cannot be read. */
+  /** A closed text tab's text, kept in closed-notes/ in the data folder. */
+  noteArchive: (name: string, text: string) => invoke<string>("note_archive", { name, text }),
+  /** A macOS notification. */
+  notify: (title: string, body: string) => invoke<void>("notify", { title, body }),
+  /** Claude (claude -p) draws an icon from a few words: an SVG's source. */
+  iconFromClaude: (prompt: string) => invoke<string>("icon_from_claude", { prompt }),
   planUsage: () => invoke<PlanUsage | null>("plan_usage"),
   atlantisState: (path: string) => invoke<AtlantisState>("atlantis_state", { path }),
   /** Posts an Atlantis command (plan, apply, unlock, optional -p) as a comment on the PR. */
   atlantisRun: (path: string, number: number, command: string) => invoke<void>("atlantis_run", { path, number, command }),
   /** gh pr merge: squash, merge or rebase; admin bypasses the branch rules. */
+  /** A PR's state on GitHub: "OPEN", "MERGED" or "CLOSED". */
+  prState: (url: string) => invoke<string>("pr_state", { url }),
   atlantisMerge: (path: string, number: number, method: "squash" | "merge" | "rebase", admin: boolean) =>
     invoke<void>("atlantis_merge", { path, number, method, admin }),
   ptySpawn: (id: string, cols: number, rows: number, plain: boolean, cwd: string | null, run: string | null, onEvent: Channel<PtyEvent>) =>

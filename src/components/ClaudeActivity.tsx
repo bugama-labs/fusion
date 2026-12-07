@@ -65,9 +65,9 @@ export function ActivityBadge({ tabs, onPick }: { tabs: ClaudeTabs; onPick: (tab
     <button
       onClick={() => onPick(list[0].id)}
       title={kind === "thinking" ? `Brewing: ${names}` : `Finished: ${names}`}
-      className="activity-in relative flex h-9 w-9 shrink-0 items-center justify-center"
+      className="activity-in relative flex h-9 w-14 shrink-0 items-center justify-center"
     >
-      <Scene key={kind} kind={kind} size={44} />
+      <Scene key={kind} kind={kind} size={72} />
       {list.length > 1 && (
         <span className="absolute -right-1 bottom-0 rounded-full bg-black px-1 font-mono text-[10px] leading-[14px] text-white/80 ring-1 ring-white/20">{list.length}</span>
       )}
