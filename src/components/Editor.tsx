@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { basicSetup } from "codemirror";
-import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
-import { EditorView, keymap } from "@codemirror/view";
+import { Annotation, Compartment, EditorState, Prec, RangeSet, StateField, Text } from "@codemirror/state";
+import { EditorView, GutterMarker, gutter, keymap } from "@codemirror/view";
 import { HighlightStyle, LanguageDescription, syntaxHighlighting } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { goToNextChunk, goToPreviousChunk, unifiedMergeView } from "@codemirror/merge";
+import { Chunk, goToNextChunk, goToPreviousChunk, unifiedMergeView } from "@codemirror/merge";
 import { tags as t } from "@lezer/highlight";
 import { api } from "../api";
 import { onFsChange } from "../lib/fsEvents";
@@ -48,6 +48,14 @@ const theme = EditorView.theme(
     ".cm-deletedLineGutter": { background: "#f85149" },
     ".cm-chunkButtons": { position: "absolute", right: "8px", top: "2px", zIndex: "2" },
     ".cm-collapsedLines": { color: C.muted, background: "rgba(255,255,255,0.04)", fontFamily: MONO },
+
+    // Editing: VS Code's change bars against HEAD, left of the code. A click shows the diff.
+    ".cm-vcs": { width: "4px", marginLeft: "2px", cursor: "pointer" },
+    ".cm-vcs .cm-gutterElement": { padding: "0" },
+    ".cm-vcs-added, .cm-vcs-modified": { height: "100%", width: "3px" },
+    ".cm-vcs-added": { background: "#2ea043" },
+    ".cm-vcs-modified": { background: "#1b81a8" },
+    ".cm-vcs-deleted": { height: "0", width: "0", borderTop: "4px solid transparent", borderBottom: "4px solid transparent", borderLeft: "4px solid #f85149", transform: "translateY(-4px)" },
   },
   { dark: true },
 );
@@ -89,6 +97,53 @@ function chunkButton(type: "reject" | "accept", action: (e: MouseEvent) => void)
   return b;
 }
 
+class Bar extends GutterMarker {
+  constructor(readonly kind: "added" | "modified" | "deleted") {
+    super();
+  }
+  eq(o: Bar) {
+    return o.kind === this.kind;
+  }
+  toDOM() {
+    const d = document.createElement("div");
+    d.className = `cm-vcs-${this.kind}`;
+    return d;
+  }
+}
+const BARS = { added: new Bar("added"), modified: new Bar("modified"), deleted: new Bar("deleted") };
+
+/** The change bars of VS Code's editor: green for added lines, blue for changed ones, a red
+ *  wedge where lines were deleted; `onClick` (a click on the bars) shows the diff. */
+function changeBars(base: string, onClick: () => void) {
+  const a = Text.of(base.split("\n"));
+  const build = (doc: Text) => {
+    const marks: { from: number; bar: Bar }[] = [];
+    for (const c of Chunk.build(a, doc, { timeout: 50 })) {
+      if (c.fromB === c.toB) {
+        marks.push({ from: doc.lineAt(c.fromB).from, bar: BARS.deleted });
+        continue;
+      }
+      const bar = c.fromA === c.toA ? BARS.added : BARS.modified;
+      const first = doc.lineAt(c.fromB).number;
+      const last = doc.lineAt(Math.max(c.fromB, c.toB - 1)).number;
+      for (let n = first; n <= last; n++) marks.push({ from: doc.line(n).from, bar });
+    }
+    return RangeSet.of(marks.map((m) => m.bar.range(m.from)), true);
+  };
+  const field = StateField.define<RangeSet<GutterMarker>>({
+    create: (s) => build(s.doc),
+    update: (v, tr) => (tr.docChanged ? build(tr.newDoc) : v),
+  });
+  return [
+    field,
+    gutter({
+      class: "cm-vcs",
+      markers: (v) => v.state.field(field),
+      domEventHandlers: { mousedown: () => (onClick(), true) },
+    }),
+  ];
+}
+
 /** The smallest change from `a` to `b`: the cursor and scroll stay where they are. */
 function minimalChange(a: string, b: string) {
   let from = 0;
@@ -104,8 +159,10 @@ function minimalChange(a: string, b: string) {
 
 interface Props {
   path: string | null;
-  /** Show the changes against HEAD. */
+  /** Show the changes against HEAD (the diff); else the file to edit, with change bars. */
   diff: boolean;
+  /** A click on the change bars: show the diff. */
+  onDiff?: () => void;
   /** The HEAD commit: when it moves (a commit, a checkout), the diff base loads again. */
   head: string;
   onDirty: (dirty: boolean) => void;
@@ -125,7 +182,7 @@ const AUTOSAVE_MS = 1000;
 /** One file at a time. It saves itself AUTOSAVE_MS after a change and when it loses focus;
  *  ⌘S saves at once. When the file changes on disk (claude, git), the editor shows the new
  *  text, and the diff shows what moved. */
-export function Editor({ path, diff, head, onDirty, onLines, fontId, jump, onGithub }: Props) {
+export function Editor({ path, diff, onDiff, head, onDirty, onLines, fontId, jump, onGithub }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const open = useRef<string | null>(null);
@@ -137,6 +194,8 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId, jump, onGit
   // The file changed on disk while it had unsaved edits here.
   const [conflict, setConflict] = useState(false);
   const [base, setBase] = useState<string | null>(null);
+  const onDiffRef = useRef(onDiff);
+  onDiffRef.current = onDiff;
   // Counts file loads: each one replaces the editor state, so the diff goes in again.
   const [loads, setLoads] = useState(0);
 
@@ -299,19 +358,20 @@ export function Editor({ path, diff, head, onDirty, onLines, fontId, jump, onGit
   useEffect(() => {
     const v = view.current;
     if (!v || !path) return;
-    const on = diff && base !== null;
     v.dispatch({
       effects: diffSlot.current.reconfigure(
-        on
-          ? unifiedMergeView({
+        base === null
+          ? []
+          : !diff
+            ? changeBars(base, () => onDiffRef.current?.())
+            : unifiedMergeView({
               original: base,
               gutter: true,
               highlightChanges: true,
               syntaxHighlightDeletions: true,
               allowInlineDiffs: true,
               mergeControls: chunkButton,
-            })
-          : [],
+            }),
       ),
     });
   }, [diff, base, path, loads]);

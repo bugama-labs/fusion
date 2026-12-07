@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Compartment, EditorSelection, EditorState, RangeSetBuilder } from "@codemirror/state";
-import { Decoration, EditorView, ViewPlugin, keymap, placeholder, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, placeholder, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -22,10 +22,62 @@ const theme = EditorView.theme({
   // A code block as Slack draws it while you type: a box around its lines, fences included.
   ".cm-cb": { fontFamily: MONO, fontSize: "0.92em", backgroundColor: "rgba(255,255,255,0.05)", borderLeft: "1px solid rgba(255,255,255,0.14)", borderRight: "1px solid rgba(255,255,255,0.14)", padding: "0 12px" },
   ".cm-cb span": { color: "#d4d4d4", fontSize: "1em" },
-  ".cm-cb-first": { borderTop: "1px solid rgba(255,255,255,0.14)", borderTopLeftRadius: "6px", borderTopRightRadius: "6px", paddingTop: "4px" },
+  // The block's label: its info text (```deploy steps), at the top right corner.
+  ".cm-cb-label": { position: "absolute", right: "10px", top: "5px", fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, sans-serif", fontSize: "10.5px", lineHeight: "1.4", color: C.muted, backgroundColor: "rgba(255,255,255,0.06)", borderRadius: "4px", padding: "0 6px", cursor: "text", userSelect: "none" },
+  ".cm-cb-label:hover": { color: C.fg, backgroundColor: "rgba(255,255,255,0.1)" },
+  ".cm-cb-label-empty": { opacity: "0", backgroundColor: "transparent" },
+  ".cm-cb-first:hover .cm-cb-label-empty": { opacity: "0.7" },
+  ".cm-cb-first": { position: "relative", borderTop: "1px solid rgba(255,255,255,0.14)", borderTopLeftRadius: "6px", borderTopRightRadius: "6px", paddingTop: "4px" },
   ".cm-cb-last": { borderBottom: "1px solid rgba(255,255,255,0.14)", borderBottomLeftRadius: "6px", borderBottomRightRadius: "6px", paddingBottom: "4px" },
   ".cm-ic": { backgroundColor: "rgba(255,255,255,0.07)", border: "1px solid rgba(255,255,255,0.1)", borderRadius: "4px", padding: "0 3px" },
 });
+
+/** The code block at a position: where its label goes (after the opening ```), the label,
+ *  and the code inside. Null outside a fenced block. */
+function blockAt(state: EditorState, pos: number) {
+  for (let n: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) {
+    if (n.name !== "FencedCode") continue;
+    const fence = n.getChild("CodeMark");
+    if (!fence) return null;
+    const info = n.getChild("CodeInfo");
+    const doc = state.doc;
+    const first = doc.lineAt(n.from);
+    const last = doc.lineAt(n.to);
+    const code = last.number - first.number >= 2 ? doc.sliceString(doc.line(first.number + 1).from, doc.line(last.number - 1).to) : "";
+    return { from: fence.to, to: info ? info.to : fence.to, label: info ? doc.sliceString(info.from, info.to).trim() : "", code };
+  }
+  return null;
+}
+type Block = NonNullable<ReturnType<typeof blockAt>>;
+
+/** A code block's label, in place of its hidden opening fence. A click puts the cursor at
+ *  the end of that fence line, so the fence shows and the label can be typed after ```. */
+class LabelWidget extends WidgetType {
+  constructor(
+    readonly text: string,
+    readonly at: number,
+  ) {
+    super();
+  }
+  eq(o: LabelWidget) {
+    return o.text === this.text && o.at === this.at;
+  }
+  toDOM(view: EditorView) {
+    const el = document.createElement("span");
+    el.className = this.text ? "cm-cb-label" : "cm-cb-label cm-cb-label-empty";
+    el.textContent = this.text || "label";
+    el.title = this.text ? "Edit the label" : "Add a label";
+    el.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: this.at } });
+      view.focus();
+    });
+    return el;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
 
 // The boxes: each line of a fenced or indented code block, and each inline `code`.
 const codeLine = (cls: string) => Decoration.line({ class: cls });
@@ -36,11 +88,11 @@ const codeBoxes = ViewPlugin.fromClass(
       this.decorations = this.build(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.viewportChanged || u.selectionSet || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = this.build(u.view);
+      if (u.docChanged || u.viewportChanged || u.selectionSet || u.focusChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) this.decorations = this.build(u.view);
     }
     build(view: EditorView) {
       const marks: { from: number; to: number; deco: Decoration }[] = [];
-      const hidden: { from: number; to: number }[] = [];
+      const hidden: { from: number; to: number; widget?: WidgetType }[] = [];
       const doc = view.state.doc;
       for (const { from, to } of view.visibleRanges) {
         syntaxTree(view.state).iterate({
@@ -50,18 +102,21 @@ const codeBoxes = ViewPlugin.fromClass(
             if (n.name === "FencedCode" || n.name === "CodeBlock") {
               const first = doc.lineAt(n.from).number;
               const last = doc.lineAt(n.to).number;
-              // A closed block hides its ``` fences, as Slack does; they come back while the
-              // cursor is in the block, to edit them.
+              // A closed block hides its ``` fences, as Slack does; one comes back only while
+              // the cursor is on its line (to edit it), and none when the page is not focused.
               const sel = view.state.selection.main;
-              const inside = sel.to >= n.from && sel.from <= n.to;
+              const onLine = (pos: number) => doc.lineAt(sel.head).number === doc.lineAt(pos).number;
               const fences = n.node.getChildren("CodeMark");
-              if (n.name === "FencedCode" && fences.length >= 2 && !inside) {
-                for (const m of fences) {
+              if (n.name === "FencedCode" && fences.length >= 2) {
+                const info = n.node.getChild("CodeInfo");
+                fences.forEach((m, i) => {
+                  if (view.hasFocus && onLine(m.from)) return;
                   const line = doc.lineAt(m.from);
-                  const info = n.node.getChild("CodeInfo");
                   const end = info && doc.lineAt(info.from).number === line.number ? info.to : m.to;
-                  hidden.push({ from: m.from, to: end });
-                }
+                  // The opening fence turns into the label; the closing one goes.
+                  const label = i === 0 ? new LabelWidget(info ? doc.sliceString(info.from, info.to).trim() : "", line.to) : undefined;
+                  hidden.push({ from: m.from, to: end, widget: label });
+                });
               }
               for (let l = first; l <= last; l++) {
                 const cls = ["cm-cb", l === first ? "cm-cb-first" : "", l === last ? "cm-cb-last" : ""].join(" ").trim();
@@ -73,7 +128,7 @@ const codeBoxes = ViewPlugin.fromClass(
           },
         });
       }
-      for (const h of hidden) marks.push({ from: h.from, to: h.to, deco: Decoration.replace({}) });
+      for (const h of hidden) marks.push({ from: h.from, to: h.to, deco: Decoration.replace(h.widget ? { widget: h.widget } : {}) });
       marks.sort((a, b) => a.from - b.from || a.to - b.to);
       const b = new RangeSetBuilder<Decoration>();
       let lastLine = -1;
@@ -143,6 +198,9 @@ function codeBlock(v: EditorView) {
 export function NoteTab({ tab, active, onText }: { tab: Tab; active: boolean; onText: (text: string) => void }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
+  // Right-click in a code block: its menu (label, copy).
+  const [menu, setMenu] = useState<{ x: number; y: number; block: Block } | null>(null);
+  const setMenuRef = useRef(setMenu);
   const onTextRef = useRef(onText);
   onTextRef.current = onText;
   const fontSlot = useRef(new Compartment());
@@ -161,6 +219,16 @@ export function NoteTab({ tab, active, onText }: { tab: Tab; active: boolean; on
           markdown({ base: markdownLanguage }),
           syntaxHighlighting(style),
           codeBoxes,
+          EditorView.domEventHandlers({
+            contextmenu: (e, v) => {
+              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+              const block = pos === null ? null : blockAt(v.state, pos);
+              if (!block) return false;
+              e.preventDefault();
+              setMenuRef.current({ x: e.clientX, y: e.clientY, block });
+              return true;
+            },
+          }),
           EditorView.lineWrapping,
           placeholder("Write anything… Markdown works: # heading, **bold**, - list, `code`, ``` code block."),
           theme,
@@ -219,7 +287,75 @@ export function NoteTab({ tab, active, onText }: { tab: Tab; active: boolean; on
           ))}
         </div>
         <div ref={host} className="min-h-0 flex-1 select-text" />
+        {menu && (
+          <BlockMenu
+            at={menu}
+            block={menu.block}
+            onLabel={(label) => {
+              const v = view.current;
+              if (v) {
+                // The cursor goes into the code, off the fence line, so the label shows in the corner.
+                v.dispatch({ changes: { from: menu.block.from, to: menu.block.to, insert: label.trim() } });
+                const line = v.state.doc.lineAt(menu.block.from);
+                v.dispatch({ selection: { anchor: v.state.doc.line(Math.min(line.number + 1, v.state.doc.lines)).from } });
+              }
+              setMenu(null);
+              v?.focus();
+            }}
+            onClose={() => {
+              setMenu(null);
+              view.current?.focus();
+            }}
+          />
+        )}
       </section>
+    </div>
+  );
+}
+
+/** A code block's right-click menu: its label (typed here, Enter saves), copy the code, and
+ *  remove the label. */
+function BlockMenu({ at, block, onLabel, onClose }: { at: { x: number; y: number }; block: Block; onLabel: (label: string) => void; onClose: () => void }) {
+  const [text, setText] = useState(block.label);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="fixed inset-0 z-50" onPointerDown={(e) => e.target === e.currentTarget && onClose()} onContextMenu={(e) => e.preventDefault()}>
+      <div
+        style={{ left: Math.min(at.x, window.innerWidth - 260), top: Math.min(at.y, window.innerHeight - 160) }}
+        className="fixed flex w-[248px] flex-col gap-1 rounded-lg bg-card p-1.5 text-[12.5px] shadow-float ring-1 ring-inset ring-white/[0.2]"
+      >
+        <label className="px-1.5 pt-0.5 text-[11px] text-muted">Label</label>
+        <input
+          autoFocus
+          value={text}
+          placeholder="e.g. deploy steps"
+          onChange={(e) => setText(e.target.value.replace(/[\r\n`]/g, ""))}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") onLabel(text);
+            if (e.key === "Escape") onClose();
+          }}
+          className="h-[26px] rounded-[4px] border border-[#3c3c3c] bg-[#313131] px-2 text-text placeholder:text-[#989898] focus:border-[#0078d4] focus:outline-none"
+        />
+        <button onClick={() => onLabel(text)} className="rounded-md px-2 py-1 text-left text-text hover:bg-white/[0.08]">
+          {block.label ? "Save label" : "Add label"} <span className="float-right text-faint">↩</span>
+        </button>
+        {block.label && (
+          <button onClick={() => onLabel("")} className="rounded-md px-2 py-1 text-left text-text hover:bg-white/[0.08]">
+            Remove label
+          </button>
+        )}
+        <button
+          onClick={() => {
+            navigator.clipboard.writeText(block.code).then(() => {
+              setCopied(true);
+              setTimeout(onClose, 600);
+            });
+          }}
+          className="rounded-md px-2 py-1 text-left text-text hover:bg-white/[0.08]"
+        >
+          {copied ? "Copied" : "Copy code"}
+        </button>
+      </div>
     </div>
   );
 }

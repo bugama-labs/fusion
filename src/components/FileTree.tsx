@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api } from "../api";
 import type { DirEntry } from "../types";
 import { CODE_COLOR, type Changes } from "../lib/changes";
@@ -13,7 +14,8 @@ interface Props {
   root: string;
   current: string | null;
   changes: Changes;
-  onOpen: (path: string) => void;
+  /** `diff`: opened from the Changed list, so it shows its changes (VS Code's diff). */
+  onOpen: (path: string, diff?: boolean) => void;
   /** Changes on ⌘⇧F: the Search mode opens and its box gets the focus. */
   searchKey: number;
   onFound: (j: Jump) => void;
@@ -88,6 +90,9 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound, l
     setOpen(next);
   };
 
+  // Right-click on a file or folder: pick it (its path to the clipboard, to paste to Claude).
+  const [menu, setMenu] = useState<{ path: string; x: number; y: number } | null>(null);
+
   const row = (e: DirEntry, depth: number, label?: React.ReactNode) => {
     const code = e.dir ? undefined : changes.code(e.path);
     const dot = e.dir && changes.inDir(e.path);
@@ -96,7 +101,11 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound, l
     return (
       <button
         key={e.path}
-        onClick={() => (e.dir ? toggle(e.path) : !gone && onOpen(e.path))}
+        onClick={() => (e.dir ? toggle(e.path) : !gone && onOpen(e.path, mode === "changed"))}
+        onContextMenu={(ev) => {
+          ev.preventDefault();
+          setMenu({ path: e.path, x: ev.clientX, y: ev.clientY });
+        }}
         style={{ paddingLeft: depth * 12 + 8 }}
         title={code ? `${e.path} · ${CODE_NAME[code] ?? code}` : e.path}
         className={[
@@ -143,6 +152,7 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound, l
 
   return (
     <div className="flex min-h-full flex-col">
+      {menu && <PickMenu {...menu} root={root} onClose={() => setMenu(null)} />}
       <div className="sticky top-0 z-10 flex gap-1 border-b border-[#2b2b2b] bg-panel px-2 py-1.5">
         {(["all", "changed", "search"] as const).map((m) => (
           <button
@@ -172,3 +182,36 @@ export function FileTree({ root, current, changes, onOpen, searchKey, onFound, l
 }
 
 const CODE_NAME: Record<string, string> = { M: "modified", A: "added", U: "untracked", R: "renamed", D: "deleted" };
+
+/** The right-click menu on a file or folder: its full path, or its path in the project, to
+ *  the clipboard. Paste it in a prompt and Claude reads that file. */
+function PickMenu({ path, x, y, root, onClose }: { path: string; x: number; y: number; root: string; onClose: () => void }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = (label: string, text: string) =>
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(label);
+      setTimeout(onClose, 650);
+    }, console.error);
+  const rel = path.startsWith(root + "/") ? path.slice(root.length + 1) : path;
+  const item = "flex w-full items-center gap-2 rounded px-2.5 py-1 text-left text-[12.5px] text-text hover:bg-white/[0.08]";
+  return createPortal(
+    <div className="fixed inset-0 z-50" onPointerDown={onClose} onContextMenu={(e) => (e.preventDefault(), onClose())}>
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        style={{ left: Math.min(x, window.innerWidth - 240), top: Math.min(y, window.innerHeight - 90) }}
+        className="palette-glass fixed w-[228px] rounded-lg p-1 shadow-2xl"
+      >
+        <button className={item} onClick={() => copy("pick", path)}>
+          <Icon name="spark" className="h-3.5 w-3.5 text-[#d97757]" />
+          {copied === "pick" ? "Copied ✓" : "Pick for Claude"}
+          <span className="ml-auto text-[11px] text-faint">full path</span>
+        </button>
+        <button className={item} onClick={() => copy("rel", rel)}>
+          <Icon name="folder" className="h-3.5 w-3.5 text-muted" />
+          {copied === "rel" ? "Copied ✓" : "Copy relative path"}
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}

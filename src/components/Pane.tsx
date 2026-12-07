@@ -11,7 +11,7 @@ import { ZoomBadge } from "./ZoomBadge";
 import { BranchChip } from "./BranchMenu";
 import { useGitStatus } from "../lib/gitStatus";
 import type { Jump } from "./SearchPanel";
-import { blockDoubleClick, useZoomMotion } from "../lib/zoomPane";
+import { useZoomMotion } from "../lib/zoomPane";
 
 /** Git state as a status dot: amber = uncommitted changes, grey = unpushed commits, green = clean. */
 function dotColor(g: GitStatus | null): string {
@@ -49,6 +49,13 @@ export function Pane({
   onAtlantis: () => void;
 }) {
   const [file, setFile] = useState<string | null>(openFile);
+  // As in VS Code: a file opens to edit, with bars in the gutter where it differs from HEAD;
+  // from the Changed list (or the Diff button, or a bar) it shows the diff.
+  const [diff, setDiff] = useState(false);
+  const openFrom = (path: string, fromChanges?: boolean) => {
+    setFile(path);
+    setDiff(!!fromChanges);
+  };
   const onFileRef = useRef(onFile);
   onFileRef.current = onFile;
   useEffect(() => {
@@ -61,6 +68,7 @@ export function Pane({
   const [jump, setJump] = useState<(Jump & { n: number }) | null>(null);
   const openHit = (j: Jump) => {
     setFile(j.path);
+    setDiff(false);
     setJump((old) => ({ ...j, n: (old?.n ?? 0) + 1 }));
   };
   const [dirty, setDirty] = useState(false);
@@ -104,7 +112,9 @@ export function Pane({
     <section
       ref={block}
       tabIndex={-1}
-      onDoubleClick={blockDoubleClick(onZoom)}
+      // A double-click anywhere in it zooms it: the header and its controls, the file list, the
+      // search box, the code. Caught first, so the editor cannot keep it.
+      onDoubleClickCapture={onZoom}
       onKeyDownCapture={(e) => {
         if (e.metaKey && e.shiftKey && !e.altKey && !e.ctrlKey && e.code === "KeyF") {
           e.preventDefault();
@@ -133,6 +143,15 @@ export function Pane({
         {zoomed && <ZoomBadge />}
         {linkNote && <span className="shrink-0 truncate text-[12px] text-[#e2c08d]">{linkNote}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
+          {file && git?.repo && !!changes.code(file) && (
+            <button
+              onClick={() => setDiff((d) => !d)}
+              title={diff ? "Back to the file, to edit it" : "Show the changes against HEAD"}
+              className={["rounded-md px-1.5 py-0.5 text-[11.5px] font-medium hover:bg-hover", diff ? "bg-white/[0.1] text-fg" : "text-faint hover:text-fg"].join(" ")}
+            >
+              Diff
+            </button>
+          )}
           {file && git?.repo && (
             <button
               onClick={(e) => github(e.altKey)}
@@ -162,14 +181,15 @@ export function Pane({
       <div className="flex min-h-0 flex-1">
         {tree && (
           <div className="w-56 shrink-0 overflow-auto border-r border-[#2b2b2b]">
-            <FileTree root={project.path} current={file} changes={changes} onOpen={setFile} searchKey={searchKey} onFound={openHit} live={live} />
+            <FileTree root={project.path} current={file} changes={changes} onOpen={openFrom} searchKey={searchKey} onFound={openHit} live={live} />
           </div>
         )}
         <div className="min-w-0 flex-1">
           <Editor
             path={file}
             jump={jump}
-            diff
+            diff={diff}
+            onDiff={() => setDiff((d) => !d)}
             head={git?.head ?? ""}
             onDirty={setDirty}
             onLines={(a, b) => (lines.current = [a, b])}
