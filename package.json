@@ -6,7 +6,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/yevgeniyo-ps/fusion.git"
+    "url": "git+https://github.com/bugama-labs/fusion.git"
   },
   "type": "module",
   "scripts": {

@@ -22,7 +22,7 @@ A small macOS IDE where **a tab is a mix of repos**. Each repo gets a code pane,
 Apple Silicon, macOS 13 or later.
 
 ```sh
-gh release download -R yevgeniyo-ps/fusion -p '*.dmg'
+gh release download -R bugama-labs/fusion -p '*.dmg'
 open Fusion_*_aarch64.dmg
 ```
 

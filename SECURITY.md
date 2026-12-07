@@ -4,7 +4,7 @@
 
 Please **do not** open a public issue for a security problem.
 
-Report it privately with GitHub's [private vulnerability reporting](https://github.com/yevgeniyo-ps/fusion/security/advisories/new). Include:
+Report it privately with GitHub's [private vulnerability reporting](https://github.com/bugama-labs/fusion/security/advisories/new). Include:
 
 - what the problem is and what an attacker could do with it,
 - the steps or a proof of concept to reproduce it,
