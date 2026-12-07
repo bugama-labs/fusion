@@ -7,6 +7,10 @@ updates:
     groups:
       npm:
         patterns: ["*"]
+    # Major versions (TypeScript, Vite, Tailwind) need a migration, so they are done by hand.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: cargo
     directory: /src-tauri
     schedule:

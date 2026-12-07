@@ -8,7 +8,6 @@ use tauri::{AppHandle, Manager};
 pub fn install(app: &AppHandle) -> tauri::Result<()> {
     TrayIconBuilder::with_id("fusion")
         .icon(Image::from_bytes(include_bytes!("../icons/tray.png"))?)
-        .icon_as_template(false)
         .tooltip("Fusion")
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
