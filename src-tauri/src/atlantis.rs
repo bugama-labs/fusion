@@ -206,9 +206,46 @@ pub async fn atlantis_merge(path: String, number: u64, method: String, admin: bo
     .map_err(err)?
 }
 
+/// A PR's state on GitHub ("OPEN", "MERGED" or "CLOSED"), by its link: the terminal's PR
+/// buttons go away once their PR is merged or closed.
+#[tauri::command]
+pub async fn pr_state(url: String) -> Result<String, String> {
+    if !pr_url(&url) {
+        return Err(format!("Not a GitHub PR link: {url}"));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
+        let out = gh(Path::new(&home), &["pr", "view", &url, "--json", "state", "-q", ".state"])?;
+        if out.status.success() {
+            Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+        } else {
+            Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+        }
+    })
+    .await
+    .map_err(err)?
+}
+
+/// https://github.com/<owner>/<repo>/pull/<number>, and nothing else.
+fn pr_url(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("https://github.com/") else { return false };
+    let parts: Vec<&str> = rest.split('/').collect();
+    let name = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    parts.len() == 4 && name(parts[0]) && name(parts[1]) && parts[2] == "pull" && !parts[3].is_empty() && parts[3].chars().all(|c| c.is_ascii_digit())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pr_links() {
+        assert!(pr_url("https://github.com/acme/infra/pull/824"));
+        assert!(!pr_url("https://github.com/acme/infra/pull/824/files"));
+        assert!(!pr_url("https://github.com/a/b/issues/1"));
+        assert!(!pr_url("https://evil.com/a/b/pull/1"));
+        assert!(!pr_url("https://github.com/a/--b/pull/1x"));
+    }
 
     #[test]
     fn reads_projects() {

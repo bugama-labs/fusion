@@ -11,12 +11,20 @@ export type Split =
 
 export interface Tab {
   id: string;
-  /** "terminal": only split shells, no projects. "note": a blank text page. Unset: a project tab. */
-  kind?: "terminal" | "note";
+  /** "terminal": only split shells, no projects. "note": a blank text page. "tasks": a board
+   *  of tasks. Unset: a project tab. */
+  kind?: "terminal" | "note" | "tasks";
   /** The terminal tab's panes. */
   term?: Split;
   /** The text tab's text. */
   text?: string;
+  /** The tasks tab's cards, in order. */
+  tasks?: Task[];
+  /** Its icon in the sidebar (a built-in icon's name, or an emoji); unset: the kind's own. */
+  icon?: string;
+  /** Pinned: no close button, and closing it is refused. true: in the sidebar (and its
+   *  rail); "bar": at the front of the tab bar. */
+  pinned?: boolean | "bar";
   /** Set when the user renames the tab; otherwise the project names. */
   name?: string;
   /** Project paths, in pane order. */
@@ -32,6 +40,27 @@ export interface Tab {
   files?: Record<string, string | null>;
 }
 
+export type TaskColumn = "todo" | "doing" | "hold" | "done" | "archive";
+
+/** A card on a tasks tab. */
+export interface Task {
+  id: string;
+  title: string;
+  /** More about it, any length (plain text). */
+  description?: string;
+  /** Marked important (amber) or urgent (red). */
+  flag?: "important" | "urgent";
+  col: TaskColumn;
+  created: string;
+  doneAt?: string;
+  /** When to remind (ISO time). */
+  remind?: string;
+  /** The reminder's notification was shown. */
+  notified?: boolean;
+  /** A done task: it was added to the Notion tasks. */
+  notion?: boolean;
+}
+
 export interface Layout {
   tabs: Tab[];
   active: string | null;
@@ -44,6 +73,17 @@ export interface Layout {
   names?: Record<string, string>;
   /** Project groups in the sidebar, in order. */
   groups?: ProjectGroup[];
+  /** Saved sets of tabs: closed together and opened again together. */
+  sets?: TabSet[];
+}
+
+/** Some tabs saved under a name (a project, as "Win VM on-demand"). It keeps each tab as it
+ *  was last seen open; its shells and claude sessions start fresh when it opens again. */
+export interface TabSet {
+  id: string;
+  name: string;
+  /** The tabs, in order, with their own ids: a set's tab that is open is that tab. */
+  tabs: Tab[];
 }
 
 /** A group of projects in the sidebar, as Chrome groups tabs. */

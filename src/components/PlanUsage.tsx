@@ -7,7 +7,7 @@ const EVERY = 2 * 60 * 1000;
 /** The Claude plan's weekly limit, as Claude Code's /usage shows it, in percent used (the
  *  longest limit: the plan has no monthly one). Read every 2 minutes and when the window comes back. Hidden when
  *  they cannot be read (no Claude Code login, offline). */
-export function PlanUsage() {
+export function PlanUsage({ compact = false }: { compact?: boolean }) {
   const [usage, setUsage] = useState<Usage | null>(null);
   useEffect(() => {
     let gone = false;
@@ -22,6 +22,18 @@ export function PlanUsage() {
     };
   }, []);
   if (!usage) return null;
+  // The folded sidebar's rail: the spark and the percent, one under the other.
+  if (compact) {
+    const pct = usage.seven_day ? Math.max(0, Math.min(100, Math.round(usage.seven_day.utilization))) : null;
+    if (pct === null) return null;
+    const tone = pct >= 95 ? "text-[#f14c4c]" : pct >= 80 ? "text-status-progress" : "text-muted";
+    return (
+      <div title={`Weekly limit: ${pct}% used${usage.seven_day?.resets_at ? ` · resets ${when(usage.seven_day.resets_at)}` : ""}`} className="flex flex-col items-center gap-0.5">
+        <Icon name="spark" className="h-3.5 w-3.5 text-[#d97757]" />
+        <span className={["font-mono text-[10px] tabular-nums", tone].join(" ")}>{pct}%</span>
+      </div>
+    );
+  }
   return (
     <div className="flex items-center gap-3">
       {/* Under the gear, in the same 22px column. */}

@@ -1,9 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDndContext, useDraggable, useDroppable } from "@dnd-kit/core";
-import type { Project, ProjectGroup } from "../types";
+import type { Project, ProjectGroup, Task } from "../types";
+import { api } from "../api";
 import { tildify } from "../lib/names";
 import { GROUP_COLORS, moveTo, nextGroupColor, sortGroup, sortGroups } from "../lib/groups";
-import { Icon, Wordmark } from "./Icons";
+import { remindLabel } from "./TasksTab";
+import { Icon, Wordmark, type IconName } from "./Icons";
 import { PlanUsage } from "./PlanUsage";
 
 interface Props {
@@ -16,11 +19,20 @@ interface Props {
   onAddFolder: () => void;
   onImport: () => void;
   onSettings: () => void;
-  /** The tab a terminal is in, for the Claude activity card; the open tab; go to a tab. */
+  /** Open task reminders, soonest first, and going to their tab. */
+  reminders: { tab: string; task: Task }[];
+  onPickTab: (id: string) => void;
+  /** Pinned tabs: they live here, above the gear, while the sidebar is open. */
+  pinned: PinnedTab[];
+  activeTab: string | null;
+  onUnpin: (id: string) => void;
+  onIcon: (id: string, icon: string | undefined) => void;
   /** Removes projects from Fusion (and from the tabs that have them); their folders stay. */
   onRemove: (ps: Project[]) => void;
   /** A new tab with these projects. */
   onOpen: (paths: string[]) => void;
+  /** The saved sets of tabs (TabSets), above the pinned tabs. */
+  sets?: React.ReactNode;
 }
 
 /** The checkouts. Drag one onto a tab, onto the open tab's panes, or onto + for a new tab.
@@ -28,7 +40,7 @@ interface Props {
  *  group's header to move it in, onto a member to place it there, onto Ungrouped to take it
  *  out. A click picks a project; with some picked, a bar opens them in a new tab, groups or
  *  removes them. Select adds checkboxes and All, for many at once. */
-export function Sidebar({ projects, home, groups, onGroups, onFold, onClone, onAddFolder, onImport, onSettings, onRemove, onOpen }: Props) {
+export function Sidebar({ projects, home, groups, onGroups, onFold, onClone, onAddFolder, onImport, onSettings, reminders, onPickTab, pinned, activeTab, onUnpin, onIcon, onRemove, onOpen, sets }: Props) {
   const [q, setQ] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
@@ -252,6 +264,10 @@ export function Sidebar({ projects, home, groups, onGroups, onFold, onClone, onA
         </div>
       )}
       <div className="flex shrink-0 flex-col gap-1.5 border-t border-white/[0.12] px-2.5 pb-2.5 pt-1.5">
+        {sets}
+        {pinned.length > 0 && <PinnedTabs list={pinned} active={activeTab} onPick={onPickTab} onUnpin={onUnpin} onIcon={onIcon} />}
+        {reminders.length > 0 && <Reminders list={reminders} onPick={onPickTab} />}
+        {(!!sets || pinned.length > 0 || reminders.length > 0) && <div className="my-0.5 h-px bg-white/[0.1]" />}
         <HeadButton icon="settings" title="Settings" onClick={onSettings} />
         <PlanUsage />
       </div>
@@ -562,5 +578,301 @@ export function ProjectCard({
       {selectable && <input type="checkbox" checked={picked} readOnly tabIndex={-1} className="pointer-events-none shrink-0 accent-white" />}
       <span className="truncate text-[13px] leading-[18px] text-text">{project.name}</span>
     </div>
+  );
+}
+
+/** The next reminders of the tasks tabs: due ones in amber. A click goes to the tab. */
+function Reminders({ list, onPick }: { list: { tab: string; task: Task }[]; onPick: (id: string) => void }) {
+  const now = new Date().toISOString();
+  const shown = list.slice(0, 3);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="px-1 text-[11px] font-bold uppercase tracking-[0.04em] text-muted">Reminders</span>
+      {shown.map(({ tab, task }) => {
+        const due = task.remind! <= now;
+        return (
+          <button
+            key={task.id}
+            onClick={() => onPick(tab)}
+            title={task.title}
+            className={["flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left hover:bg-hover", due ? "text-[#f4a93a]" : "text-text"].join(" ")}
+          >
+            <Icon name="bell" className={["h-3.5 w-3.5 shrink-0", due ? "" : "text-muted"].join(" ")} />
+            <span className="min-w-0 flex-1 truncate text-[12.5px]">{task.title}</span>
+            <span className={["shrink-0 text-[11px]", due ? "" : "text-faint"].join(" ")}>{due ? "due" : remindLabel(task.remind!)}</span>
+          </button>
+        );
+      })}
+      {list.length > shown.length && <span className="px-1.5 text-[11px] text-faint">+{list.length - shown.length} more</span>}
+    </div>
+  );
+}
+
+export interface PinnedTab {
+  id: string;
+  kind?: "terminal" | "note" | "tasks";
+  /** Chosen icon: a built-in icon's name or an emoji. */
+  icon?: string;
+  name: string;
+  claude: "busy" | "done" | null;
+}
+
+/** The pinned tabs, one row each: a click opens it; the pin on hover unpins it (back to the
+ *  tab bar). */
+function PinnedTabs({ list, active, onPick, onUnpin, onIcon }: { list: PinnedTab[]; active: string | null; onPick: (id: string) => void; onUnpin: (id: string) => void; onIcon: (id: string, icon: string | undefined) => void }) {
+  const [picking, setPicking] = useState<{ id: string; x: number; y: number; current?: string } | null>(null);
+  const pick = (t: PinnedTab, e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setPicking({ id: t.id, x: e.clientX, y: e.clientY, current: t.icon });
+  };
+  return (
+    <div className="flex flex-col gap-0.5">
+      {picking && (
+        <IconPicker
+          at={picking}
+          current={picking.current}
+          onPick={(icon) => {
+            onIcon(picking.id, icon);
+            setPicking(null);
+          }}
+          onClose={() => setPicking(null)}
+        />
+      )}
+      {list.map((t) => (
+        <div
+          key={t.id}
+          onClick={() => onPick(t.id)}
+          onContextMenu={(e) => pick(t, e)}
+          className={["group flex h-[30px] min-w-0 cursor-default items-center gap-2.5 rounded-md px-2 text-[13px]", t.id === active ? "bg-white/[0.1] text-fg ring-1 ring-inset ring-white/[0.16]" : "text-text hover:bg-hover"].join(" ")}
+        >
+          <button onClick={(e) => pick(t, e)} title="Change the icon" className={["-m-1 shrink-0 rounded p-1 hover:bg-white/[0.1]", t.id === active ? "text-fg" : "text-muted"].join(" ")}>
+            <TabIcon tab={t} className="h-3.5 w-3.5" />
+          </button>
+          <span className="min-w-0 flex-1 truncate">{t.name}</span>
+          {t.claude && (
+            <span className={["h-1.5 w-1.5 shrink-0 rounded-full", t.claude === "busy" ? "tab-brewing bg-[#d97757]" : "bg-status-done shadow-[0_0_6px_rgba(108,209,123,0.8)]"].join(" ")} />
+          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              onUnpin(t.id);
+            }}
+            title="Unpin: back to the tab bar"
+            className="shrink-0 rounded p-0.5 text-faint opacity-0 hover:bg-white/[0.1] hover:text-fg group-hover:opacity-100"
+          >
+            <Icon name="pin" className="h-3 w-3" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The folded sidebar: a rail of icons. The pinned tabs, reminders, Settings and the plan's
+ *  week, at the bottom. A double-click on empty space, or
+ *  the » button, opens the sidebar again. */
+export function SidebarRail({
+  onUnfold,
+  onSettings,
+  pinned,
+  activeTab,
+  onPickTab,
+  reminders,
+  onIcon,
+}: {
+  onUnfold: () => void;
+  onSettings: () => void;
+  onIcon: (id: string, icon: string | undefined) => void;
+  pinned: PinnedTab[];
+  activeTab: string | null;
+  onPickTab: (id: string) => void;
+  reminders: { tab: string; task: Task }[];
+}) {
+  const now = new Date().toISOString();
+  const due = reminders.filter((r) => r.task.remind! <= now).length;
+  const [picking, setPicking] = useState<{ id: string; x: number; y: number; current?: string } | null>(null);
+  const btn = "relative flex h-9 w-9 items-center justify-center rounded-md text-text hover:bg-[#2a2d2e]";
+  return (
+    <aside
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest("button, [data-tauri-drag-region]")) return;
+        onUnfold();
+      }}
+      // A slim dark block left of the others, under the tab bar.
+      className="mb-3 ml-2 mt-1.5 flex w-12 shrink-0 flex-col items-center rounded-md rounded-bl-[var(--corner-radius)] bg-panel pt-1.5 shadow-[0_0_0_1.5px_#000]"
+    >
+      <button onClick={onUnfold} title="Show projects  [" className={btn}>
+        <Icon name="chevrons" className="h-4 w-4 text-white/60" />
+      </button>
+      <div className="flex-1" />
+      <div className="flex w-full flex-col items-center gap-1 border-t border-white/[0.1] pb-2.5 pt-2">
+        {pinned.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => onPickTab(t.id)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setPicking({ id: t.id, x: e.clientX, y: e.clientY, current: t.icon });
+            }}
+            title={`${t.name} · right-click to change the icon`}
+            className={[btn, t.id === activeTab ? "bg-white/[0.1] text-fg ring-1 ring-inset ring-white/[0.16]" : "text-muted"].join(" ")}
+          >
+            <TabIcon tab={t} className="h-5 w-5" emoji={18} />
+            {t.claude && (
+              <span className={["absolute right-1 top-1 h-1.5 w-1.5 rounded-full", t.claude === "busy" ? "tab-brewing bg-[#d97757]" : "bg-status-done"].join(" ")} />
+            )}
+          </button>
+        ))}
+        {reminders.length > 0 && (
+          <button
+            onClick={() => onPickTab(reminders[0].tab)}
+            title={`${reminders.length} reminder${reminders.length > 1 ? "s" : ""}${due ? `, ${due} due` : ""} · next: ${reminders[0].task.title}`}
+            className={[btn, due ? "text-[#f4a93a]" : "text-muted"].join(" ")}
+          >
+            <Icon name="bell" className="h-5 w-5" />
+            <span className={["absolute -right-0.5 -top-0.5 min-w-[15px] rounded-full px-1 text-center font-mono text-[9.5px] leading-[15px]", due ? "bg-[#f4a93a] text-black" : "bg-white/[0.14] text-text"].join(" ")}>
+              {reminders.length}
+            </span>
+          </button>
+        )}
+        {/* The pinned tabs and reminders above; Settings and the plan below. */}
+        {(pinned.length > 0 || reminders.length > 0) && <div className="my-1 h-px w-full bg-white/[0.1]" />}
+        <button onClick={onSettings} title="Settings" className={btn}>
+          <Icon name="settings" className="h-5 w-5" />
+        </button>
+        <PlanUsage compact />
+      </div>
+      {picking && (
+        <IconPicker
+          at={picking}
+          current={picking.current}
+          onPick={(icon) => {
+            onIcon(picking.id, icon);
+            setPicking(null);
+          }}
+          onClose={() => setPicking(null)}
+        />
+      )}
+    </aside>
+  );
+}
+
+const ICON_CHOICES: IconName[] = ["note", "tasks", "terminal", "spark", "folder", "code", "bell", "github", "search", "settings", "branch", "camera"];
+const EMOJI_CHOICES = ["📝", "✅", "🖥️", "🤖", "🚀", "🔥", "⭐", "💡", "🐛", "📦", "☁️", "🔒", "🧪", "📊", "🎯", "🛠️", "📅", "💬", "🧠", "🎨"];
+
+/** A pinned tab's icon: the one chosen (an icon's name or an emoji), else its kind's own. */
+export function TabIcon({ tab, className, emoji = 14 }: { tab: { kind?: PinnedTab["kind"]; icon?: string }; className: string; emoji?: number }) {
+  if (tab.icon?.startsWith("img:")) return <img src={tab.icon.slice(4)} alt="" draggable={false} className={["rounded-[3px] object-cover", className].join(" ")} />;
+  if (tab.icon && (ICON_CHOICES as string[]).includes(tab.icon)) return <Icon name={tab.icon as IconName} className={className} />;
+  if (tab.icon) return <span style={{ fontSize: emoji }} className={["flex items-center justify-center leading-none", className].join(" ")}>{tab.icon}</span>;
+  return <Icon name={tab.kind ?? "folder"} className={className} />;
+}
+
+/** An image file as a 64 px square PNG (cropped to the middle), as a data URL: small enough
+ *  to keep in the layout. */
+async function toIcon(f: File): Promise<string> {
+  const url = URL.createObjectURL(f);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d")!;
+    const side = Math.min(img.naturalWidth || 64, img.naturalHeight || 64);
+    const sx = ((img.naturalWidth || 64) - side) / 2;
+    const sy = ((img.naturalHeight || 64) - side) / 2;
+    g.drawImage(img, sx, sy, side, side, 0, 0, 64, 64);
+    return c.toDataURL("image/png");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Icons and emoji to choose from, by the pointer; "Default" goes back to the kind's icon. */
+function IconPicker({ at, current, onPick, onClose }: { at: { x: number; y: number }; current?: string; onPick: (icon: string | undefined) => void; onClose: () => void }) {
+  const file = useRef<HTMLInputElement>(null);
+  const [ask, setAsk] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Claude draws an SVG icon (claude -p); it shows as an image, so nothing in it runs.
+  const generate = async () => {
+    if (!ask.trim() || asking) return;
+    setAsking(true);
+    setError(null);
+    try {
+      const svg = await api.iconFromClaude(ask.trim());
+      onPick("img:data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svg))));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setAsking(false);
+    }
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const cell = (on: boolean) => ["flex h-8 w-8 items-center justify-center rounded-md hover:bg-white/[0.12]", on ? "bg-white/[0.14] ring-1 ring-inset ring-white/30" : ""].join(" ");
+  return createPortal(
+    <div className="fixed inset-0 z-[70]" onPointerDown={(e) => e.target === e.currentTarget && onClose()} onContextMenu={(e) => e.preventDefault()}>
+      <div
+        style={{ left: Math.min(at.x, window.innerWidth - 300), top: Math.max(8, Math.min(at.y - 200, window.innerHeight - 360)) }}
+        className="fixed flex w-[288px] flex-col gap-1.5 rounded-lg bg-card p-2 shadow-float ring-1 ring-inset ring-white/[0.2]"
+      >
+        <span className="px-1 text-[11px] text-muted">Icon</span>
+        <div className="grid grid-cols-8 gap-0.5 text-text">
+          {ICON_CHOICES.map((n) => (
+            <button key={n} onClick={() => onPick(n)} title={n} className={cell(current === n)}>
+              <Icon name={n} className="h-4 w-4" />
+            </button>
+          ))}
+          {EMOJI_CHOICES.map((e) => (
+            <button key={e} onClick={() => onPick(e)} className={[cell(current === e), "text-[16px]"].join(" ")}>
+              {e}
+            </button>
+          ))}
+        </div>
+        <div className="h-px bg-white/[0.08]" />
+        <input
+          ref={file}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
+          className="hidden"
+          onChange={async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            try {
+              onPick("img:" + (await toIcon(f)));
+            } catch (err) {
+              setError(String(err));
+            }
+          }}
+        />
+        <button onClick={() => file.current?.click()} className="rounded-md px-2 py-1 text-left text-[12px] text-text hover:bg-white/[0.08]">
+          Upload image…
+        </button>
+        <div className="flex items-center gap-1.5">
+          <input
+            value={ask}
+            onChange={(e) => setAsk(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && generate()}
+            disabled={asking}
+            placeholder="Ask Claude: a red rocket…"
+            className="h-[26px] min-w-0 flex-1 rounded-[4px] border border-[#3c3c3c] bg-[#313131] px-2 text-[12px] text-text placeholder:text-[#989898] focus:border-[#0078d4] focus:outline-none"
+          />
+          <button onClick={generate} disabled={asking || !ask.trim()} className="shrink-0 rounded-md px-2 py-1 text-[12px] text-text ring-1 ring-inset ring-white/[0.14] hover:bg-white/[0.08] disabled:opacity-40">
+            {asking ? "Drawing…" : "Draw"}
+          </button>
+        </div>
+        {error && <div className="px-1 text-[11px] text-[#f28b82]">{error}</div>}
+        <button onClick={() => onPick(undefined)} className="rounded-md px-2 py-1 text-left text-[12px] text-muted hover:bg-white/[0.08] hover:text-fg">
+          Default
+        </button>
+      </div>
+    </div>,
+    document.body,
   );
 }

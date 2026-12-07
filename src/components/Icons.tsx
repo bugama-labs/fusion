@@ -1,12 +1,17 @@
 // One set of thin line icons (16 px, 1.5 stroke).
 
 export type IconName =
-  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize" | "pencil" | "select" | "more" | "sort" | "search" | "settings" | "note" | "code" | "codeBlock" | "atlantis";
+  | "chevron" | "chevrons" | "close" | "plus" | "folder" | "branch" | "clone" | "tree" | "terminal" | "spark" | "camera" | "splitRight" | "splitDown" | "github" | "folderPlus" | "pull" | "check" | "maximize" | "pencil" | "select" | "more" | "sort" | "search" | "settings" | "note" | "code" | "codeBlock" | "atlantis" | "pin" | "bell" | "tasks" | "flag" | "stack";
 
 const ICONS: Record<IconName, React.ReactNode> = {
   chevron: <path d="m6 4 4 4-4 4" />,
   // A temple: roof, three columns, a base.
   atlantis: <path d="M2.5 5.75 8 2.5l5.5 3.25M3.5 5.75h9M4.75 7.5v4.5M8 7.5v4.5M11.25 7.5v4.5M2.5 13.5h11" />,
+  flag: <path d="M3.75 14V2.75M3.75 3h7.5l-1.5 2.75 1.5 2.75h-7.5" />,
+  bell: <path d="M4.25 11.25V7.5a3.75 3.75 0 0 1 7.5 0v3.75l1 1.25h-9.5l1-1.25ZM6.75 13.5a1.4 1.4 0 0 0 2.5 0" />,
+  tasks: <><rect x="2.25" y="2.75" width="3.25" height="10.5" rx="1" /><rect x="6.4" y="2.75" width="3.25" height="7" rx="1" /><rect x="10.5" y="2.75" width="3.25" height="4.5" rx="1" /></>,
+  stack: <path d="M8 2.25 13.75 5 8 7.75 2.25 5zM2.25 8 8 10.75 13.75 8M2.25 11 8 13.75 13.75 11" />,
+  pin: <path d="M6 2.5h4M6.75 2.5v3.75L4.5 9h7L9.25 6.25V2.5M8 9v4.5" />,
   code: <path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3.5l-2 9" />,
   codeBlock: <><path d="M10 2.5h2a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V4A1.5 1.5 0 0 1 4 2.5h1" /><path d="M6 6.5 4.75 8 6 9.5M10 6.5 11.25 8 10 9.5M8.75 5.5l-1.5 5" /></>,
   chevrons: <path d="M3.5 4l4 4-4 4M8.5 4l4 4-4 4" />,
@@ -44,6 +49,20 @@ export function Icon({ name, className = "h-4 w-4" }: { name: IconName; classNam
 }
 
 /** "fu" + "sion": the first part bright, the second dim. */
+/** Fusion's mark, as the menu bar icon has it: a white italic serif "f" on a pink rounded square. */
+export function Logo({ size = 28 }: { size?: number }) {
+  return (
+    <span
+      aria-hidden
+      className="inline-flex shrink-0 items-center justify-center bg-[#fc2a92] font-normal italic leading-none text-white"
+      style={{ width: size, height: size, borderRadius: size * 0.26, fontSize: size * 0.72, fontFamily: "Georgia, 'Times New Roman', serif" }}
+    >
+      {/* The glyph's tail goes below the baseline: raised, it sits in the middle. */}
+      <span style={{ transform: "translateY(-0.08em)" }}>f</span>
+    </span>
+  );
+}
+
 export function Wordmark() {
   return (
     <span className="text-[40px] font-light leading-none tracking-[-0.025em]">

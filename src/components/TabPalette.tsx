@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Project, Tab } from "../types";
+import type { Project, Tab, TabSet } from "../types";
 import { tabName } from "../lib/names";
 import { Icon } from "./Icons";
 
@@ -14,7 +14,7 @@ export function noteOpen(id: string | null) {
   recent.unshift(id);
 }
 
-type Row = { kind: "tab"; tab: Tab; name: string; sub: string; key: number } | { kind: "project"; project: Project };
+type Row = { kind: "tab"; tab: Tab; name: string; sub: string; key: number } | { kind: "set"; set: TabSet } | { kind: "project"; project: Project };
 
 /** Go to a tab: ⌘K or ⌘⌥P. Typing filters the tabs by their name and their projects, and
  *  lists the projects too: one opens in a new tab. */
@@ -25,6 +25,8 @@ export function TabPalette({
   projects,
   onPick,
   onOpen,
+  sets = [],
+  onOpenSet,
   onClose,
 }: {
   tabs: Tab[];
@@ -33,6 +35,9 @@ export function TabPalette({
   projects: Project[];
   onPick: (id: string) => void;
   onOpen: (path: string) => void;
+  /** The saved sets of tabs: one opens its tabs. */
+  sets?: TabSet[];
+  onOpenSet?: (id: string) => void;
   onClose: () => void;
 }) {
   const [q, setQ] = useState("");
@@ -50,7 +55,7 @@ export function TabPalette({
       })
       .filter((r) => !t || [r.name, ...r.names].some((s) => s.toLowerCase().includes(t)))
       .sort((a, b) => (t ? rank(a.name) - rank(b.name) : 0) || order(a.tab) - order(b.tab))
-      .map(({ names, ...r }) => ({ ...r, sub: r.tab.kind === "terminal" ? "Terminal" : r.tab.kind === "note" ? "Text" : names.join("  ·  ") || "No projects" }));
+      .map(({ names, ...r }) => ({ ...r, sub: r.tab.kind === "terminal" ? "Terminal" : r.tab.kind === "note" ? "Text" : r.tab.kind === "tasks" ? "Tasks" : names.join("  ·  ") || "No projects" }));
     const projectRows: Row[] = t
       ? projects
           .filter((p) => p.name.toLowerCase().includes(t))
@@ -58,8 +63,9 @@ export function TabPalette({
           .slice(0, 8)
           .map((project) => ({ kind: "project", project }))
       : [];
-    return [...tabRows, ...projectRows];
-  }, [tabs, projects, byPath, active, t]);
+    const setRows: Row[] = sets.filter((x) => !t || x.name.toLowerCase().includes(t)).map((set) => ({ kind: "set", set }));
+    return [...tabRows, ...setRows, ...projectRows];
+  }, [tabs, sets, projects, byPath, active, t]);
 
   // Nothing typed: the tab before this one. Typed: the best match.
   const first = !t && rows.length > 1 && rows[0].kind === "tab" && rows[0].tab.id === active ? 1 : 0;
@@ -86,9 +92,11 @@ export function TabPalette({
     if (!r) return;
     onClose();
     if (r.kind === "tab") onPick(r.tab.id);
+    else if (r.kind === "set") onOpenSet?.(r.set.id);
     else onOpen(r.project.path);
   };
   const projectsFrom = rows.findIndex((r) => r.kind === "project");
+  const setsFrom = rows.findIndex((r) => r.kind === "set");
 
   return createPortal(
     <div className="fixed inset-0 z-[60]" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -109,7 +117,7 @@ export function TabPalette({
               e.preventDefault();
               e.stopPropagation();
             }}
-            placeholder="Go to a tab or a project"
+            placeholder="Go to a tab, a set or a project"
             spellCheck={false}
             className="h-full min-w-0 flex-1 bg-transparent text-[17px] font-light tracking-[-0.01em] text-white caret-white/80 placeholder:text-white/30 focus:outline-none"
           />
@@ -128,8 +136,9 @@ export function TabPalette({
                 />
               )}
               {rows.map((r, i) => (
-                <div key={r.kind === "tab" ? r.tab.id : r.project.path}>
+                <div key={r.kind === "tab" ? r.tab.id : r.kind === "set" ? `set:${r.set.id}` : r.project.path}>
                   {i === 0 && r.kind === "tab" && <Heading text={t ? "Tabs" : "Open tabs"} />}
+                  {i === setsFrom && <Heading text="Open a set" />}
                   {i === projectsFrom && <Heading text="Open in a new tab" />}
                   <button
                     data-row={i}
@@ -139,15 +148,15 @@ export function TabPalette({
                   >
                     <span className={["palette-tile flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] transition", i === at ? "palette-tile-on" : ""].join(" ")}>
                       <Icon
-                        name={r.kind === "project" ? "folder" : r.tab.kind ?? "spark"}
+                        name={r.kind === "project" ? "folder" : r.kind === "set" ? "stack" : r.tab.kind ?? "spark"}
                         className={["h-[13px] w-[13px] transition-colors", i === at ? "text-white" : "text-white/70"].join(" ")}
                       />
                     </span>
                     <span className="flex min-w-0 flex-1 flex-col gap-[1px]">
                       <span className="truncate text-[13px] leading-[16px] text-white/90">
-                        <Match text={r.kind === "tab" ? r.name : r.project.name} q={t} />
+                        <Match text={r.kind === "tab" ? r.name : r.kind === "set" ? r.set.name : r.project.name} q={t} />
                       </span>
-                      <span className="truncate text-[11px] leading-[14px] text-white/40">{r.kind === "tab" ? r.sub : r.project.path}</span>
+                      <span className="truncate text-[11px] leading-[14px] text-white/40">{r.kind === "tab" ? r.sub : r.kind === "set" ? `${r.set.tabs.length} tab${r.set.tabs.length === 1 ? "" : "s"}` : r.project.path}</span>
                     </span>
                     {r.kind === "tab" && r.tab.id === active && <span className="shrink-0 rounded-full bg-white/[0.08] px-1.5 text-[10px] leading-[16px] text-white/50">Current</span>}
                     {i === at ? (
